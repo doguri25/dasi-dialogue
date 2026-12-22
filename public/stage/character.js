@@ -72,36 +72,49 @@ export function createCharacter(T,look,{seed=1,still=false}={}) {
  head.position.set(0,.02+H+R*.72,0);
  const skin=clay(look.skin,{rough:.72,sheen:.55});
  // 살갗 가장자리(볼·귀·턱선)에 따뜻한 빛이 살짝 비칩니다: 빛이 피부 속으로 스미는 느낌을 값싸게 흉내 냅니다.
- skin.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>','outgoingLight+=vec3(1.0,.5,.38)*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),2.6)*.16*(.35+.65*clamp(dot(outgoingLight,vec3(.33)),0.0,1.0));\n#include <opaque_fragment>');};
+ skin.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>','outgoingLight+=vec3(1.0,.5,.38)*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),2.6)*.1*(.35+.65*clamp(dot(outgoingLight,vec3(.33)),0.0,1.0));\n#include <opaque_fragment>');};
  skin.customProgramCacheKey=()=>'dasi-skin-rim';
  mesh(head,SPH,skin,{s:[R*1.04,R*.97,R*.98]});
  for(const s of [-1,1])blob(head,{lat:-6,lon:s*90,rx:.02*k,ry:.03*k,rz:.025*k,mat:skin,d:R*1.02});
- blob(head,{lat:-17,lon:0,d:R*.98,rx:.016*k,ry:.012*k,rz:.012*k,color:new T.Color(look.skin).multiplyScalar(.95).getStyle()});
- for(const s of [-1,1])blob(head,{lat:-21,lon:s*40,d:R*.99,rx:.03*k,ry:.019*k,rz:.006,mat:clay(look.cheek||'#eda394',{sheen:.2})});
+ blob(head,{lat:-17,lon:0,d:R*.98,rx:.0125*k,ry:.0095*k,rz:.011*k,color:new T.Color(look.skin).lerp(new T.Color('#e58f78'),.22).getStyle()});
+ // 볼: 살갗에 스민 붉은 기. 머리 곡면을 그대로 따르는 조각에 가운데가 짙고 가장자리가 사라지는 물감을 얹습니다(덩어리를 붙이면 스티커처럼 보입니다).
+ const blushTex=canvasTex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);gr.addColorStop(0,'#fff');gr.addColorStop(.35,'#c4c4c4');gr.addColorStop(.7,'#444');gr.addColorStop(1,'#000');g.fillStyle=gr;g.fillRect(0,0,w,h);});
+ const blush=new T.MeshStandardMaterial({color:new T.Color(look.cheek||'#eda394').lerp(new T.Color('#ff6f5e'),.45),alphaMap:blushTex,transparent:true,opacity:blushTex?.62:0,depthWrite:false,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2});mats.set('blush',blush);
+ for(const s of [-1,1]){const o=mesh(head,geo(new T.SphereGeometry(1,16,12,(90+s*40-21)*deg,42*deg,(90+19-14)*deg,28*deg)),blush,{s:[R*1.0435,R*.9735,R*.9835]});o.castShadow=false;o.renderOrder=1;}
 
  // ---- 눈·눈썹·입(얼굴 아래쪽의 큰 눈) ----
  // 눈동자: 위는 짙고 아래로 갈수록 따뜻하게 밝아지는 그라데이션(구의 위아래 좌표에 그려 앞에서 보면 세로로 물듭니다).
  function irisMat(){
-  const t=canvasTex(4,128,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,'#140d0b');gr.addColorStop(.38,'#241813');gr.addColorStop(.62,'#4a3024');gr.addColorStop(.78,'#7d5137');gr.addColorStop(.9,'#9a6845');gr.addColorStop(1,'#3b2a22');g.fillStyle=gr;g.fillRect(0,0,w,h);},{color:true});
+  const t=canvasTex(4,128,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,'#1d1210');gr.addColorStop(.36,'#33211a');gr.addColorStop(.55,'#5b3a2a');gr.addColorStop(.72,'#8f5d3d');gr.addColorStop(.86,'#b57f55');gr.addColorStop(1,'#5a3b2c');g.fillStyle=gr;g.fillRect(0,0,w,h);},{color:true});
   return t?(()=>{const m=new T.MeshStandardMaterial({map:t,roughness:.2});mats.set('iris',m);return m;})():plain('#3b2a22',{roughness:.22});
  }
  const eyes=[],brows=[];
- const sclera=plain('#fbf7f2',{roughness:.5}),iris=irisMat(),pupil=plain('#1b1210',{roughness:.2}),shine=new T.MeshBasicMaterial({color:new T.Color(1.6,1.6,1.6)});
+ // 윗눈꺼풀과 속눈썹 선: 눈을 동그랗게 다 드러내면 놀란 표정이 되므로, 살빛 눈꺼풀이 눈의 윗부분을 덮고 그 끝에 짙은 선이 지나갑니다.
+ // 눈꺼풀 끝은 구를 자른 원이고, 뒤로 조금 젖혀 가운데가 살짝 올라간 활 모양이 됩니다. 속눈썹 선은 같은 곡선을 따라갑니다.
+ const LID={open:46*deg,tip:17*deg},lidAt=(phi,side)=>{const y=Math.cos(LID.open),r=Math.sin(LID.open),x=r*Math.sin(phi),z=r*Math.cos(phi);return new T.Vector3(x+(phi*side>1.1?side*.1:0),y*Math.cos(LID.tip)+z*Math.sin(LID.tip),-y*Math.sin(LID.tip)+z*Math.cos(LID.tip));};
+ // 눈썹: 곧은 막대는 화난 듯 보여, 가운데가 살짝 올라간 활 모양으로 굽힙니다.
+ const browGeo=geo(new T.CapsuleGeometry(.0058*k,.032*k,8,12,8));{const q=browGeo.attributes.position,m=.022*k;for(let i=0;i<q.count;i++)q.setX(i,q.getX(i)*(1-.25*Math.abs(q.getY(i))/m)+.0075*k*(1-(q.getY(i)/m)**2));browGeo.computeVertexNormals();}
+ const lidGeo=geo(new T.SphereGeometry(1,28,10,0,Math.PI*2,0,LID.open)),lash=plain(new T.Color(look.hairColor).multiplyScalar(.7).getStyle(),{roughness:.7});
+ const sclera=plain('#f3ebe4',{roughness:.5}),iris=irisMat(),pupil=plain('#1b1210',{roughness:.2}),shine=new T.MeshBasicMaterial({color:new T.Color(1.6,1.6,1.6)});
  for(const s of [-1,1]){
   const a=anchor(face,-5,s*23,R*.985),g=new T.Group();a.add(g);
   const m=(gg,mm,o)=>{const x=mesh(g,gg,mm,o);x.castShadow=false;return x;};
-  m(SPH,sclera,{s:[.031*k*ek,.037*k*ek,.012]});
+  m(SPH,sclera,{s:[.031*k*ek,.0365*k*ek,.012]});
+  const lidS=[.0335*k*ek,.0395*k*ek,.0185];
+  m(lidGeo,skin,{r:[-LID.tip,0,0],s:lidS});
+  const curve=new T.CatmullRomCurve3(Array.from({length:13},(_,i)=>lidAt((i/12*2-1)*82*deg,s).multiply(new T.Vector3(...lidS).multiplyScalar(1.01))));
+  m(geo(new T.TubeGeometry(curve,26,.0031*k*ek,8)),lash,{});
   const ir=new T.Group();g.add(ir);
-  const im=new T.Mesh(SPH,iris);im.scale.set(.026*k*ek,.031*k*ek,.012);im.position.z=.004;ir.add(im);
-  const pm=new T.Mesh(SPH_S,pupil);pm.scale.set(.013*k*ek,.016*k*ek,.008);pm.position.z=.011;ir.add(pm);
-  const hl=new T.Mesh(SPH_S,shine);hl.scale.setScalar(.0075*k);hl.position.set(-.009*k,.012*k,.017);ir.add(hl);
-  const hl2=new T.Mesh(SPH_S,shine);hl2.scale.setScalar(.0034*k);hl2.position.set(.008*k,-.01*k,.017);ir.add(hl2);
+  const im=new T.Mesh(SPH,iris);im.scale.set(.0265*k*ek,.0325*k*ek,.012);im.position.z=.004;ir.add(im);
+  const pm=new T.Mesh(SPH_S,pupil);pm.scale.set(.012*k*ek,.0155*k*ek,.008);pm.position.z=.011;ir.add(pm);
+  const hl=new T.Mesh(SPH_S,shine);hl.scale.set(.0075*k,.0075*k,.0025);hl.position.set(-.009*k,.0095*k,.0148);ir.add(hl);
+  const hl2=new T.Mesh(SPH_S,shine);hl2.scale.set(.0034*k,.0034*k,.002);hl2.position.set(.008*k,-.01*k,.0148);ir.add(hl2);
   eyes.push({group:g,iris:ir,side:s});
-  const ba=anchor(face,12,s*23,R*1.0),b=mesh(ba,geo(new T.CapsuleGeometry(.0072*k,.032*k,8,12)),clay(look.hairColor,{rough:.6}),{r:[0,0,Math.PI/2]});
+  const ba=anchor(face,12,s*23,R*1.0),b=mesh(ba,browGeo,clay(look.hairColor,{rough:.6}),{r:[0,0,Math.PI/2]});
   brows.push({anchor:ba,mesh:b,side:s});
  }
  const mouthA=anchor(face,-31,0,R*.975);
- const line=mesh(mouthA,geo(new T.TorusGeometry(.03*k,.006*k,10,28,Math.PI*.5)),plain('#7a3b36',{roughness:.6}),{r:[0,0,-Math.PI*.75]});
+ const line=mesh(mouthA,geo(new T.TorusGeometry(.03*k,.005*k,10,28,Math.PI*.5)),plain('#8a5148',{roughness:.6}),{r:[0,0,-Math.PI*.75]});
  line.castShadow=false;const lineGroup=new T.Group();mouthA.add(lineGroup);lineGroup.add(line);line.position.y=.03*k;
  const openMouth=new T.Group();mouthA.add(openMouth);
  const cavity=new T.Mesh(SPH,plain('#5b2628',{roughness:.7}));cavity.scale.set(1,1,.01);openMouth.add(cavity);
@@ -116,8 +129,8 @@ export function createCharacter(T,look,{seed=1,still=false}={}) {
   for(let x=0;x<128;x+=2){const v=110+Math.round(rand()*90);g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(x,0,1+(rand()<.3?1:0),64);}
   strandTex=new T.CanvasTexture(c);strandTex.wrapS=strandTex.wrapT=T.RepeatWrapping;texs.push(strandTex);
  }
- const hairMat=(repeat=1)=>{const key='hair'+repeat;if(mats.has(key))return mats.get(key);const base=new T.Color(look.hairColor);
-  const m=new T.MeshPhysicalMaterial({color:base,roughness:.52,metalness:0,sheen:.7,sheenRoughness:.45,sheenColor:base.clone().lerp(new T.Color('#ffffff'),.55),side:T.DoubleSide});
+ const hairMat=(repeat=1,shaded=false)=>{const key='hair'+repeat+shaded;if(mats.has(key))return mats.get(key);const base=new T.Color(look.hairColor);
+  const m=new T.MeshPhysicalMaterial({color:base,roughness:.52,metalness:0,sheen:.7,sheenRoughness:.45,sheenColor:base.clone().lerp(new T.Color('#ffffff'),.55),side:T.DoubleSide,vertexColors:shaded});
   if(strandTex){const t=strandTex.clone();t.needsUpdate=true;t.repeat.set(repeat,1);texs.push(t);m.bumpMap=t;m.bumpScale=1.4;}
   mats.set(key,m);return m;};
  const hairGroup=new T.Group();head.add(hairGroup);
@@ -145,7 +158,7 @@ export function createCharacter(T,look,{seed=1,still=false}={}) {
   const line=lon=>{const a=fold(lon),t=sm(st.front-14,st.front+18,a),bk=sm(110,170,a);return (st.bang*(1-t)+st.side*t)*(1-bk)+st.back*bk-st.lock*Math.exp(-(((a-80)/12)**2));};
   const tooth=lon=>{const a=fold(lon),fr=1-sm(st.front-10,st.front+22,a),n=fr>.5?st.teeth[0]:st.teeth[1],span=fr>.5?2*st.front:360-2*st.front,ph=(lon+180)/span*n,f=ph-Math.floor(ph);
    return Math.pow(Math.sin(Math.PI*f),2.2)*(st.depth[0]*fr+st.depth[1]*(1-fr))*Math.max(.35,1+st.jitter*(H01(Math.floor(ph)+(fr>.5?0:50))-.5)*2);};
-  const pos=[],uv=[],sweep=(st.sweep||0)*deg;
+  const pos=[],uv=[],tone=[],sweep=(st.sweep||0)*deg;
   for(let c=0;c<=cols;c++){
    const phi=2*Math.PI*(c%cols)/cols;d.copy(A).multiplyScalar(Math.cos(phi)).addScaledVector(B,Math.sin(phi));wd.crossVectors(W,d);
    // 가마에서 머리선까지 걸어가며 이 가닥이 끝나는 곳(톱니 모양 끝)을 찾습니다
@@ -159,15 +172,18 @@ export function createCharacter(T,look,{seed=1,still=false}={}) {
     const ear=st.side<-10?(st.ear||0)*Math.exp(-(((a-90)/24)**2))*Math.exp(-(((lat+6)/20)**2)):0;
     const s=R*(1+st.gap+st.bulge*Math.sin(Math.PI*Math.min(1,v*1.05))+st.flare*v*v-groove+clump+ear);
     // 가마 가까이에서는 둘레가 짧으므로 결 무늬도 촘촘해지지 않게 줄입니다(한 점에 모이면 검은 점처럼 보임)
+    // 윤기: 정수리를 두르는 밝은 띠(가닥마다 높이가 조금씩 다름)와 끝으로 갈수록 살짝 밝아지는 색. 한 면의 색만 바꾸므로 층이 생기지 않습니다.
+    const ring=Math.exp(-(((lat-46-7*Math.sin(2*Math.PI*c*13/cols)-4*H01(c%cols+31))/11)**2))*sm(.08,.3,v),warm=1+.95*ring+.28*sm(.62,1,v);
+    tone.push(warm*1.04,warm,warm*.95);
     pos.push(u.x*1.04*s,u.y*.97*s,u.z*.98*s);uv.push(c/cols*18*Math.min(1,Math.sin(end*v)*1.6),v);
    }
   }
-  const g=sheet(pos,uv,cols,rows),n=g.attributes.normal;
+  const g=sheet(pos,uv,cols,rows),n=g.attributes.normal;g.setAttribute('color',new T.Float32BufferAttribute(tone,3));
   // 첫 열과 끝 열이 만나는 이음매, 가마 한 점의 법선을 맞춰 빛이 끊겨 보이지 않게 합니다
   for(let r=0;r<=rows;r++){const i0=r,i1=cols*(rows+1)+r,x=n.getX(i0)+n.getX(i1),y=n.getY(i0)+n.getY(i1),z=n.getZ(i0)+n.getZ(i1),l=Math.hypot(x,y,z)||1;n.setXYZ(i0,x/l,y/l,z/l);n.setXYZ(i1,x/l,y/l,z/l);}
   const wn=new T.Vector3(W.x/1.04,W.y/.97,W.z/.98).normalize();for(let c=0;c<=cols;c++)n.setXYZ(c*(rows+1),wn.x,wn.y,wn.z);
   n.needsUpdate=true;hairTips+=st.teeth[0]+st.teeth[1];
-  return mesh(hairGroup,g,hairMat(1));
+  return mesh(hairGroup,g,hairMat(1,true));
  }
  // 머리 아래로 늘어지는 긴 머리(반묶음): 원통 둘레의 층, 아래 끝이 가닥으로 갈라집니다.
  function curtain({y0,y1,lonA,lonB,teeth,depth,radius,cols=60,rows=10}){

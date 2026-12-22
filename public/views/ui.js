@@ -46,6 +46,5 @@ export function avatar(role,c,cls=''){
  const src=portraitFor(c,role);
  return `<span class="avatar ${role} ${cls}" aria-hidden="true">${src?`<img src="${src}" alt="" width="96" height="96" loading="lazy" decoding="async">`:role==='g'?'보':e(roleName(c,role).slice(0,1))}</span>`;
 }
-export const SHORT_VARIANT={cooperative:'협력',resistant:'교착',unsafe:'중단',relapse:'미이행'};
 export const LEVELS=['입문','중급','심화'];
 export const dateText=iso=>{try{return new Date(iso).toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric'});}catch{return '';}};

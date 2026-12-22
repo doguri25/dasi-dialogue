@@ -230,7 +230,7 @@ try{
    await page.waitForFunction(()=>document.querySelector('.stage-host').dataset.stageState==='speaking',null,{timeout:30000});
    await page.locator('.room-bar [data-action="go"][data-view="home"]').click();await page.waitForFunction(()=>document.documentElement.dataset.view==='home');await page.locator('[data-action="quick"]').click();
    await page.locator('#stage-slot .stage-host').waitFor();
-   assert.equal(await page.locator('.stage-caption').isHidden(),true,'a new session starts without the old caption');
+   assert.equal(await page.locator('.stage-caption[hidden]').count(),1,'a new session starts without the old caption');
    assert.equal(await page.locator('.flat-seat').first().getAttribute('data-mood'),'calm','a new session starts with fresh moods');
    assert.deepEqual(errors,[]);await ctx.close();}
   // F2: 3D를 불러오는 중에 그림 무대로 바꾸면 늦게 끝난 3D가 덮어쓰지 않음
@@ -245,12 +245,12 @@ try{
   for(const [w,h] of [[1366,768],[1280,720],[390,844],[360,740]]){
    const {ctx,page,errors}=await roomCtx('off',{width:w,height:h});await enter(page);await sendFirst(page);
    await page.waitForFunction(()=>document.querySelector('.stage-host').dataset.stageState==='speaking',null,{timeout:30000});await page.waitForTimeout(1500);
-   const r=await page.evaluate(()=>{const b=s=>{const x=document.querySelector(s).getBoundingClientRect();return {l:x.left,r:x.right,t:x.top,b:x.bottom};};return {face:b('.flat-face'),frame:b('.stage-frame'),controls:b('.stage-tools'),chips:b('.faces'),caption:b('.stage-caption')};});
+   const r=await page.evaluate(()=>{const b=s=>{const x=document.querySelector(s).getBoundingClientRect();return {l:x.left,r:x.right,t:x.top,b:x.bottom};};return {face:b('.flat-face'),frame:b('.stage-frame'),controls:b('.stage-tools'),chips:b('.faces'),reply:b('.msg.participant:not(.old)>div')};});
    const inside=(a,o)=>a.l>=o.l-1&&a.r<=o.r+1&&a.t>=o.t-1&&a.b<=o.b+1,overlap=(a,o)=>a.l<o.r&&a.r>o.l&&a.t<o.b&&a.b>o.t;
    assert.ok(inside(r.face,r.frame),`face inside the stage at ${w}x${h} ${JSON.stringify(r)}`);
    assert.ok(!overlap(r.face,r.controls),`controls do not cover the face at ${w}x${h}`);
    assert.ok(!overlap(r.face,r.chips),`face chips do not cover the face at ${w}x${h} ${JSON.stringify(r)}`);
-   assert.ok(!overlap(r.face,r.caption),`caption does not cover the face at ${w}x${h}`);
+   assert.ok(!overlap(r.face,r.reply),`the reply does not cover the face at ${w}x${h} ${JSON.stringify(r)}`);
    assert.deepEqual(errors,[]);await ctx.close();
   }
   // F4: AI 오류가 나면 무대는 대기 상태로 돌아가고 지운 문장을 자막에 남기지 않음
@@ -259,7 +259,7 @@ try{
    await page.route('**/api/reply',async route=>{await new Promise(res=>setTimeout(res,1500));await route.fulfill({status:502,json:{error:'테스트 서비스 오류: 고른 문장은 유지됩니다.'}});});
    await sendFirst(page);await page.locator('#reply-error').waitFor({timeout:15000});await page.waitForTimeout(400);
    assert.equal(await page.locator('.stage-host').getAttribute('data-stage-state'),'idle','stage returns to idle after an AI error');
-   assert.equal(await page.locator('.stage-caption').isHidden(),true,'the removed line is not left in the caption');
+   assert.equal(await page.locator('.stage-caption[hidden]').count(),1,'the removed line is not left in the caption');
    assert.deepEqual(errors,[]);await ctx.close();}
   // F5: 목소리를 켜면 보내기를 누른 바로 그때 음성이 준비됨(아이패드 자동 재생 제한)
   {const {ctx,page,errors}=await roomCtx('off',{init:()=>{window.__speakAt=[];const orig=speechSynthesis.speak.bind(speechSynthesis);speechSynthesis.speak=u=>{window.__speakAt.push(performance.now());return orig(u);};document.addEventListener('click',e=>{if(e.target.closest('.sug-say'))window.__clickAt=performance.now();},true);}});
@@ -304,7 +304,7 @@ try{
    await page.locator('#draft').pressSequentially('천천히 말해도 괜찮아',{delay:20});
    assert.equal(await page.locator('.stage-host').getAttribute('data-stage-state'),'listening','the student listens while the teacher writes');
    await page.waitForFunction(()=>document.querySelector('.stage-host').dataset.stageState==='idle',null,{timeout:6000});
-   assert.equal(await page.locator('.stage-caption').isHidden(),true,'attending shows no caption');
+   assert.equal(await page.locator('.stage-caption[hidden]').count(),1,'attending shows no caption');
    assert.deepEqual(errors,[]);await ctx.close();}
   results.push('alive: pointer gaze, listening while the teacher writes');
  }
@@ -331,6 +331,7 @@ try{
    const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(base);await page.locator('[data-action="quick"]').click();await page.locator('#stage-slot .stage-host').waitFor();
    assert.equal(await page.locator('.stage-host').getAttribute('data-pickable'),'false','pre-meeting shows one student, so picking is off');
+   await page.locator('.room-tools [data-tab="checks"]').click();await page.locator('#modal[open] #notes').waitFor();
    for(const k of ['v','a','g','safe'])await page.locator(`#notes [data-check="${k}"]`).check();await page.locator('#notes [data-action="advance"]').click();
    await page.locator('.flat-seat[data-role="a"]').waitFor();
    assert.equal(await page.locator('.stage-host').getAttribute('data-pickable'),'true');

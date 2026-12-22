@@ -45,7 +45,7 @@ export function buildRoom(T,{anisotropy=1,still=false}={}) {
  const patchTex=tex(TX.windowLight(),{color:false});
 
  // ---- 바닥과 러그 ----
- const floorMat=fine(new T.MeshStandardMaterial({map:floorTex,bumpMap:floorBump,bumpScale:.9,roughness:.62}),true);
+ const floorMat=fine(new T.MeshStandardMaterial({color:'#efeae4',map:floorTex,bumpMap:floorBump,bumpScale:.9,roughness:.62}),true);
  mesh(group,geo(new T.PlaneGeometry(9,9)),floorMat,{r:[-Math.PI/2,0,0]},false);
  // 러그는 섞지 않고(불투명) 가장자리 술만 잘라 냅니다. 반투명으로 두면 위에 까는 접지 그림자를 덮어 버립니다.
  const rugMat=fine(new T.MeshStandardMaterial({map:rugTex,alphaTest:.5,roughness:1,bumpMap:weaveTex,bumpScale:.6}),true);
@@ -109,6 +109,14 @@ export function buildRoom(T,{anisotropy=1,still=false}={}) {
  mesh(art,BOX,clay('#d9bb92',{map:grainTex,roughness:.5}),{s:[.74,.54,.035]});
  mesh(art,BOX,clay('#fbf7f0',{sheen:0}),{p:[0,0,.012],s:[.66,.46,.02]});
  mesh(art,BOX,clay('#ffffff',{map:paintTex,sheen:0,roughness:.9}),{p:[0,0,.024],s:[.52,.36,.004]},false);
+
+ // ---- 줄에 건 그림들: 책장과 창 사이의 빈 벽. 앉은 학생 머리 위로 보이는 높이라 얼굴 뒤가 어수선하지 않습니다 ----
+ const string=new T.CatmullRomCurve3([[-.98,1.33],[-.55,1.255],[-.12,1.235],[.32,1.26],[.74,1.34]].map(([x,y])=>new T.Vector3(x,y,-2.6)));
+ mesh(group,geo(new T.TubeGeometry(string,32,.004,6)),clay('#b99a72',{sheen:0}),{},false);
+ const sketchMats=TX.sketches().map(c=>clay('#ffffff',{map:tex(c),sheen:0,roughness:.95})),clip=clay('#d6a14f',{roughness:.5});
+ [.13,.36,.6,.85].forEach((t,i)=>{const p=string.getPointAt(t),w=i%2?.2:.17,h=i%2?.155:.2;
+  mesh(group,BOX,sketchMats[i],{p:[p.x,p.y-h/2-.006,-2.592],r:[0,0,[.05,-.04,.03,-.05][i]],s:[w,h,.006]},false);
+  mesh(group,BOX,clip,{p:[p.x,p.y-.006,-2.584],s:[.016,.036,.012]},false);});
 
  // ---- 큰 화분(오른쪽 구석) ----
  const big=new T.Group();big.position.set(2.5,0,-2.0);group.add(big);
@@ -213,11 +221,11 @@ export function buildRoom(T,{anisotropy=1,still=false}={}) {
  // 빛을 한 이야기로 맞춥니다: 오후 해는 창(오른쪽 뒤)에서 들어와 그림자를 선생님 쪽으로 길게 드리우고,
  // 머리카락·어깨 가장자리를 데웁니다. 얼굴은 선생님 쪽의 부드러운 빛이 밝히고, 책장 위 스탠드가 왼쪽 구석을 데웁니다.
  const lights=new T.Group();group.add(lights);
- const hemi=new T.HemisphereLight('#fff6ea','#a08a70',.58);lights.add(hemi);
+ const hemi=new T.HemisphereLight('#fffcf7','#dccbb9',.95);lights.add(hemi);
  const SUN_AT=new T.Vector3(0,.45,-.3);
- const key=new T.DirectionalLight('#ffd6a0',3.1);key.position.copy(SUN_AT).addScaledVector(sunDir,-5.5);key.target.position.copy(SUN_AT);lights.add(key,key.target);
+ const key=new T.DirectionalLight('#ffe4bf',2.35);key.position.copy(SUN_AT).addScaledVector(sunDir,-5.5);key.target.position.copy(SUN_AT);lights.add(key,key.target);
  key.castShadow=true;key.shadow.mapSize.set(1024,1024);Object.assign(key.shadow.camera,{left:-2.4,right:2.4,top:2.2,bottom:-2.2,near:1,far:11});key.shadow.bias=-.0005;key.shadow.normalBias=.03;key.shadow.radius=2.5;
- const face=new T.DirectionalLight('#fff1e2',.98);face.position.set(.5,2.1,3.4);face.target.position.set(0,.6,-.5);lights.add(face,face.target);
+ const face=new T.DirectionalLight('#fffdfa',1.55);face.position.set(.4,1.25,3.4);face.target.position.set(0,.6,-.5);lights.add(face,face.target);
  const cool=new T.DirectionalLight('#dde6ff',.3);cool.position.set(-2.6,1.6,1.1);lights.add(cool);
  const lampLight=new T.PointLight('#ffc27a',1.1,2.6,2);lampLight.position.set(-1.85,1.86,-2.4);lights.add(lampLight);
  // 스탠드 갓 둘레의 은은한 빛무리(늘 화면을 향함)

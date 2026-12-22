@@ -1,4 +1,4 @@
-// 3D 무대. 폭주 구구단 엔진과 같은 구성: sRGB 출력, ACES 톤 매핑, 그림자, PMREM 환경광, 후처리, 셰이더 미리 컴파일.
+// 3D 무대. 폭주 구구단 엔진과 같은 구성: sRGB 출력, 톤 매핑, 그림자, PMREM 환경광, 후처리, 셰이더 미리 컴파일.
 import * as T from '../vendor/three-stage.js';
 import {buildRoom,TABLE_Y,SEAT_Y,SEAT_R,TABLE_R} from './room.js';
 import {createCharacter} from './character.js';
@@ -17,7 +17,9 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  try{renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer});}
  catch(err){canvas.remove();throw err;}
  if(!renderer.capabilities.isWebGL2){renderer.dispose();canvas.remove();throw new Error('WebGL2가 필요합니다.');}
- renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.92;
+ renderer.outputColorSpace=T.SRGBColorSpace;
+ // 중립(Khronos PBR Neutral) 톤 매핑: ACES는 살갗을 누렇고 뿌옇게 바꾸므로, 칠한 색이 그대로 보이는 쪽을 씁니다.
+ renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=.98;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
 
  const scene=new T.Scene();scene.background=new T.Color('#efe6d6');
@@ -34,6 +36,8 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  const cast=new Map();let phase='pre',focus=null,level=best,disposed=false,paused=false,lost=false;
  const lostFns=[];
  const camPos=new T.Vector3(0,.8,1.05),camLook=new T.Vector3(0,.6,-.8),wantPos=camPos.clone(),wantLook=camLook.clone();let hFov=46,wantFov=46,minV=30,tallV=30,seed=1;
+ // 말풍선·얼굴 단추가 무대를 덮는 폭(CSS의 --stage-left/right/top/bottom). 남은 자리의 가운데에 학생이 오도록 화면을 밉니다.
+ let insetL=0,insetR=0,insetT=0,insetB=0;
  const teacherHead=new T.Vector3(0,.78,SEAT_R+.15);
 
  function headOf(role){const c=cast.get(role);if(!c)return null;const v=new T.Vector3();c.char.head.getWorldPosition(v);return v;}
@@ -49,25 +53,32 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
    const h=headOf(focus)||new T.Vector3();
    wantPos.set(h.x*.2,.9,SEAT_R+.55);wantLook.set(h.x*.85,h.y-.1,h.z*.9);wantFov=50;minV=38;tallV=58;return;
   }
-  wantPos.set(0,1.0,SEAT_R+.7);wantLook.set(-.1,.5,-.4);wantFov=72;minV=42;tallV=62;
+  wantPos.set(0,1.0,SEAT_R+.7);wantLook.set(-.1,.5,-.4);wantFov=camera.view?.enabled?78:72;minV=42;tallV=62;
  }
  // 가로 화각을 맞추되, 아주 넓고 낮은 무대에서도 얼굴이 잘리지 않도록 세로 화각의 하한을 둡니다.
  // 정사각형에 가까운 무대(PC에서 대화 기록 옆)에서는 너무 가까워 보이지 않게 세로 화각을 조금 더 엽니다.
- function applyFov(){if(phase==='lobby'){const shift=(camera.aspect||1.6)>1.8?-.62:0;if(Math.abs(wantPos.x-shift)>.01){wantPos.x=shift;wantLook.x=shift;}}const aspect=camera.aspect||1.6,f=2*Math.atan(Math.tan(hFov*Math.PI/360)/aspect)*180/Math.PI,lo=aspect<1.25?Math.max(minV,tallV):minV;camera.fov=Math.max(lo,Math.min(64,f));camera.updateProjectionMatrix();}
+ function applyFov(){if(phase==='lobby'){const shift=(camera.aspect||1.6)>1.8?-.62:0;if(Math.abs(wantPos.x-shift)>.01){wantPos.x=shift;wantLook.x=shift;}}const v=camera.view?.enabled?camera.view:null,freeH=v?v.fullHeight-insetT-insetB:1,aspect=v?(v.fullWidth-insetL-insetR)/freeH:camera.aspect||1.6,f=2*Math.atan(Math.tan(hFov*Math.PI/360)/aspect)*180/Math.PI,lo=!v&&aspect<1.25?Math.max(minV,tallV):minV,want=Math.max(lo,Math.min(64,f));
+  camera.fov=v?2*Math.atan(Math.tan(want*Math.PI/360)*v.fullHeight/freeH)*180/Math.PI:want;camera.updateProjectionMatrix();}
 
+ let raf=0,lastDraw=0,started=false,time=0,samples=[],evalT=0,slowT=0,sized='',slowSent=false;
  // 무대가 문서에 붙어 있지 않거나 크기가 없으면 그리지 않습니다(크기 0 버퍼는 그래픽 오류를 쏟아냅니다).
  const hasSize=()=>container.isConnected&&container.clientWidth>1&&container.clientHeight>1;
+ const inset=(name,w)=>{const v=getComputedStyle(container).getPropertyValue(name).trim(),n=parseFloat(v)||0;return Math.max(0,Math.min(w*.6,v.endsWith('%')?n*w/100:n));};
  function resize(){
   if(!hasSize())return;
   const w=container.clientWidth,h=container.clientHeight,max=(matchMedia('(max-width: 900px)').matches?1.25:1.5);
+  insetL=inset('--stage-left',w);insetR=inset('--stage-right',w);insetT=inset('--stage-top',h);insetB=inset('--stage-bottom',h);const fit=Math.min(1,h*.45/(insetT+insetB||1));insetT*=fit;insetB*=fit; // 아주 낮은 무대에서도 절반 넘게는 남깁니다
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,max)*QUALITY_LEVELS[level].scale);
-  renderer.setSize(w,h,false);post.setSize(w,h);camera.aspect=w/h;applyFov();sized=w+'x'+h;
+  renderer.setSize(w,h,false);post.setSize(w,h);
+  if(insetL||insetR||insetT||insetB)camera.setViewOffset(w,h,(insetR-insetL)/2,(insetB-insetT)/2,w,h);else{camera.clearViewOffset();camera.aspect=w/h;}
+  applyFov();sized=w+'x'+h;
+  if(started&&!lost&&!disposed)post.render(0,time);   /* 크기를 바꾸면 캔버스가 비므로 바로 한 장 그려 깜박이지 않게 합니다 */
  }
  const ro=new ResizeObserver(()=>resize());ro.observe(container);
  // 화면 밖으로 스크롤되면 그리기를 멈춥니다.
  let visible=true;const io=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;debug.visible=visible;if(visible&&!paused&&!lost&&!disposed&&!raf){lastDraw=0;raf=requestAnimationFrame(frame);}});io.observe(container);
 
- function applyQuality(){const q=QUALITY_LEVELS[level];room.setShadows(q.shadows);renderer.shadowMap.enabled=q.shadows;post.setBloom(q.bloom);room.setFine(q.fine);room.setDetail(q.atmosphere);for(const c of cast.values())c.char.setFine?.(q.fine);resize();}
+ function applyQuality(){const q=QUALITY_LEVELS[level];room.setShadows(q.shadows);renderer.shadowMap.enabled=q.shadows;post.setBloom(q.bloom);post.setBlur(q.blur);room.setFine(q.fine);room.setDetail(q.atmosphere);for(const c of cast.values())c.char.setFine?.(q.fine);resize();}
 
  function setCast({seats=[],phase:ph='pre'}={}){
   phase=ph;const roles=seats.map(s=>s.role);
@@ -119,7 +130,6 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  // 검사·도움말용: 캐릭터 머리가 화면의 어디에 있는지(-1~1)
  function screenOf(role){const h=headOf(role);if(!h)return null;h.project(camera);return {x:+h.x.toFixed(3),y:+h.y.toFixed(3)};}
  // 그리기 반복: 아무도 말하지 않으면 초당 30프레임, 프레임 시간 중앙값으로 화질을 조절합니다.
- let raf=0,last=0,lastDraw=0,started=false,time=0,samples=[],evalT=0,slowT=0,sized='',slowSent=false;
  const debug={fps:0,level,paused:false,visible:true,attention:null,draws:0};
  // 마우스(선생님의 손짓)를 따라 보기: 무대 위 좌표(-1~1)를 교사 자리 앞의 한 점으로 바꿉니다.
  let pointer=null;const pointerWorld=new T.Vector3(),drift=new T.Vector3(),sunPoint=new T.Vector3();
@@ -168,6 +178,8 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
    const lift=hover===role?1:0;c.lift=reducedMotion?lift:(c.lift||0)+(lift-(c.lift||0))*(1-Math.exp(-dt*12));
    if(typeof c.baseY==='number'){c.char.group.position.y=c.baseY+c.lift*.02;c.char.group.scale.setScalar(1+c.lift*.025);}
   }
+  // 초점: 가장 멀리 앉은 사람까지는 또렷하게, 그 뒤의 책장·벽은 부드럽게 흐립니다.
+  let far=0;for(const c of cast.values())far=Math.max(far,camera.position.distanceTo(c.char.group.position));post.setFocus(far||1.8);
   room.update(dt,time);
   sunPoint.copy(room.windowCenter).project(camera);post.setSun((sunPoint.x+1)/2,(sunPoint.y+1)/2,sunPoint.z<1?1:0);
   const first=!started;if(first)debug.programs={beforeFirst:renderer.info.programs?.length??0};

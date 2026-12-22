@@ -170,4 +170,16 @@ export function windowLight(w=256,h=256){
  g.filter='none';return c;
 }
 
+// 줄에 건 작은 그림 넷(글자 없음): 해와 언덕, 손을 맞댄 두 사람, 집과 나무, 꽃.
+export function sketches(){
+ const paper=(fill,draw)=>{const [c,g]=board(128,128);g.fillStyle=fill;g.fillRect(0,0,128,128);g.lineCap=g.lineJoin='round';draw(g);return c;};
+ const dot=(g,x,y,r,f)=>{g.fillStyle=f;g.beginPath();g.arc(x,y,r,0,7);g.fill();};
+ return [
+  paper('#fdf6e6',g=>{dot(g,86,42,17,'#f0b54a');g.fillStyle='#8fb98a';g.beginPath();g.moveTo(0,128);g.lineTo(0,88);g.quadraticCurveTo(36,58,72,90);g.quadraticCurveTo(100,70,128,86);g.lineTo(128,128);g.fill();}),
+  paper('#eef5f7',g=>{for(const [x,f] of [[42,'#e39a7d'],[86,'#7fa9c4']]){dot(g,x,46,13,'#f1cbad');g.fillStyle=f;g.beginPath();g.ellipse(x,88,17,26,0,0,7);g.fill();}g.strokeStyle='#8a6a55';g.lineWidth=6;g.beginPath();g.moveTo(54,80);g.lineTo(74,80);g.stroke();}),
+  paper('#fbefe9',g=>{g.fillStyle='#e8c07a';g.fillRect(30,62,46,42);g.fillStyle='#c97b63';g.beginPath();g.moveTo(22,64);g.lineTo(53,34);g.lineTo(84,64);g.fill();dot(g,100,66,17,'#8fb98a');g.fillStyle='#8a6a55';g.fillRect(97,80,6,24);g.fillRect(48,82,11,22);}),
+  paper('#f3f1fa',g=>{g.strokeStyle='#7ba272';g.lineWidth=6;g.beginPath();g.moveTo(64,116);g.quadraticCurveTo(58,86,64,62);g.stroke();for(let i=0;i<6;i++)dot(g,64+Math.cos(i*1.047)*18,48+Math.sin(i*1.047)*18,11,'#d98fa6');dot(g,64,48,10,'#f0b54a');})
+ ];
+}
+
 export {mixHex};
