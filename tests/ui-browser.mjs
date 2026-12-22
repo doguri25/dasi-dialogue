@@ -254,6 +254,25 @@ try{
   await done('ai-builtin',t);
  }
 
+ // 6-2. 고른 대화 방식을 기억함: 기본 연결로 고른 AI만, 연결이 안 되면 알려 주고 체험으로, 다른 서비스를 골랐으면 업스테이지로 몰래 보내지 않음
+ if(want('ai')){const t=await open(),{page}=t;let replies=0,asked=0,builtin=true,wait=0;
+  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;
+   if(path.endsWith('/status')){asked++;const b=builtin;if(wait)await new Promise(r=>setTimeout(r,wait));return route.fulfill({json:{builtin:b,provider:'upstage'}});}
+   replies++;return route.fulfill({json:{messages:[{speaker:'v',text:'가상 API 응답: 조금 더 이야기해 볼게요.',mood:'open'}],observation:'가상 응답',risk:'none',coaching:{strength:'질문을 건넸습니다.',nextQuestion:'필요한 도움은 무엇일까?'}}});});
+  const pick=async(value,provider)=>{await act(page,'settings').click();await page.locator('#ai-set',{hasText:'키 없이 바로'}).waitFor();await page.locator(`#modal input[name="mode"][value="${value}"]`).check();if(provider)await page.locator('#provider').selectOption(provider);await page.keyboard.press('Escape');await noDialog(page);};
+  const again=async()=>{await page.reload();await page.locator('.appbar').waitFor();};
+  const usesAI=async()=>{const n=replies;await quick(page);await say(page,0);return replies>n;};
+  await again();assert.equal(await usesAI(),false);assert.equal(asked,0,'nothing is asked until AI is chosen');
+  await again();await pick('ai');await again();assert.equal(await usesAI(),true,'the AI choice is remembered');
+  wait=1200;await again();assert.equal(await usesAI(),true,'an early message waits for the connection instead of using the scenario');wait=0;
+  builtin=false;await again();await page.locator('#toast.show',{hasText:'시나리오 체험으로 시작'}).waitFor();assert.equal(await usesAI(),false);
+  builtin=true;await again();assert.equal(await usesAI(),true,'the choice survives a temporary failure');
+  await again();await pick('ai','gemini');await again();assert.equal(await usesAI(),false,'another service is never swapped for the built-in one');
+  await again();await pick('ai');await again();await pick('demo');await again();assert.equal(await usesAI(),false,'going back to the scenario is remembered too');
+  await pick('ai');wait=1200;await again();await act(page,'settings').click();assert.equal(await page.locator('#modal input[name="mode"][value="ai"]').isChecked(),true);await page.locator('#modal input[name="mode"][value="demo"]').check();await page.waitForTimeout(1500);assert.equal(await page.locator('#modal input[name="mode"][value="demo"]').isChecked(),true,'a choice made while connecting wins');
+  await done('ai-remember',t);
+ }
+
  // 6. 설정 판(바로 적용)과 AI: 네 제공사, 이어지는 제안, 오류 시 문장이 입력칸으로, 키는 저장하지 않음, AI 회고
  if(want('ai')){const t=await open(),{page}=t;await quick(page);
   await act(page,'settings').click();await page.locator('#modal.sheet[open]').waitFor();

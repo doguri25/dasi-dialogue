@@ -189,6 +189,7 @@ function sessionForAI(s){
 async function sendMessage(raw,method){
  const s=state.session,text=String(raw||'').trim();
  if(state.busy||recording||!inRoom()||!text)return;
+ if(restoring&&state.mode==='ai'&&!aiReady()){notify('AI에 연결하고 있어요. 잠시만 기다려 주세요.');await restoring;return sendMessage(raw,method);}
  if(state.mode==='ai'&&!aiReady()){openSettings();notify('AI 역할 대화에는 API 키가 필요해요. 키를 넣거나 시나리오 체험으로 바꿔 주세요.');$('#api-key')?.focus();return;}
  if(s.messages.length>154){state.error='이 연습의 대화 한도에 가까워졌어요. 마치기를 눌러 회고해 주세요.';render();return;}
  if(state.tts)primeVoice();sounds.play('send');state.error='';speechInfo='';
@@ -282,12 +283,22 @@ function labelDialog(d){const h=d.querySelector('h2');if(h){h.id='dialog-title';
 function showDialog(html,cls='',kind=''){const d=$('#modal');if(recording){stopSpeech();render();}d.className=cls;dialogKind=kind;d.innerHTML=html;labelDialog(d);if(!d.open)d.showModal();d.scrollTop=0;}
 function closeDialog(){const d=$('#modal');if(d.open)d.close();}
 function openSettings(){showDialog(settingsSheet(state,{providers,stagePref:readStagePreference(),soundsOn:sounds.enabled,version:VERSION}),'sheet');askBuiltin();}
-// 기본 키가 있는지는 설정을 처음 열 때 한 번만 묻습니다(있다·없다만 옵니다).
+// 기본 키가 있는지는 설정을 처음 열 때(지난번에 AI를 골랐으면 앱을 열 때) 한 번만 묻습니다(있다·없다만 옵니다).
 let builtinAsked=false;
 async function askBuiltin(){
  if(builtinAsked)return;builtinAsked=true;
- try{const res=await fetch('api/status',{cache:'no-store'}),d=res.ok?await res.json():null;if(d?.builtin===true){state.builtin=true;refreshAI();render();}else if(!res.ok&&res.status!==404)builtinAsked=false;}
+ try{const res=await fetch('api/status',{cache:'no-store',signal:AbortSignal.timeout(4000)}),d=res.ok?await res.json():null;if(d?.builtin===true){state.builtin=true;if(state.mode==='ai')rememberMode();refreshAI();if(!composing)render();}else if(!res.ok&&res.status!==404)builtinAsked=false;}
  catch{builtinAsked=false;}
+}
+// 고른 대화 방식은 이 브라우저에 남깁니다. 키를 다시 넣어야 하는 연결은 이어 쓸 수 없으니 기본 연결로 고른 AI만 남기고, 키는 남기지 않습니다.
+function rememberMode(){try{localStorage.setItem('dasi.mode',state.mode==='ai'&&state.builtin&&state.provider==='upstage'?'ai':'demo');}catch{}}
+// 지난번에 AI를 골랐으면 AI로 시작합니다. 연결이 안 되면 조용히 바꾸지 않고 알린 뒤 체험으로 시작하고, 고른 것은 지우지 않습니다.
+let restoring=null;
+function restoreMode(){
+ try{if(localStorage.getItem('dasi.mode')!=='ai')return;}catch{return;}
+ state.mode='ai';
+ restoring=askBuiltin().then(()=>{restoring=null;if(state.mode!=='ai'||state.provider!=='upstage'||aiReady())return;
+  state.mode='demo';refreshAI();if(!composing)render();notify('업스테이지 AI에 연결하지 못해 시나리오 체험으로 시작했어요. 설정에서 다시 고를 수 있어요.');});
 }
 // AI 칸만 새로 그리고, 적던 글과 초점은 그대로 둡니다.
 function refreshAI(){
@@ -361,7 +372,7 @@ const actions={
  reopen,
  print:()=>{preparePrint();window.print();},
  export:()=>{const s=state.session,c=scenario(),blob=new Blob([exportText(s,c,state.review||s.savedReview||localReview(s,c))],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`다시대화-${s.scenarioId}-${new Date().toISOString().slice(0,10)}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
- 'ai-review':async()=>{if(state.mode!=='ai'||!aiReady()){openSettings();notify('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
+ 'ai-review':async()=>{if(restoring)await restoring;if(state.mode!=='ai'||!aiReady()){openSettings();notify('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
  replay:b=>playReplay(Number(b.dataset.index))
 };
 const ALWAYS=new Set(['close','sound-toggle','tts-toggle','settings','notes','note-tab','check-key','forget-key']);
@@ -390,8 +401,8 @@ document.addEventListener('change',event=>{
  if(t.name==='target'){chooseTarget(t.value);return;}
  if(t.dataset.check){const was=canAdvance(state.session);state.session.checks[t.dataset.check]=t.checked;persist();render();
   if(t.checked)bump($('#check-'+t.dataset.check)?.closest('.check'));if(!was&&canAdvance(state.session)){const b=$('#notes [data-action="advance"]');b?.scrollIntoView({block:'nearest'});glow(b);}return;}
- if(t.name==='mode'){state.mode=t.value;$('#modal .ai-fields')?.classList.toggle('muted',t.value!=='ai');render();return;}
- if(t.id==='provider'){state.provider=t.value;state.model=defaults[t.value];state.apiKey='';refreshAI();render();return;}
+ if(t.name==='mode'){state.mode=t.value;rememberMode();$('#modal .ai-fields')?.classList.toggle('muted',t.value!=='ai');render();return;}
+ if(t.id==='provider'){state.provider=t.value;state.model=defaults[t.value];state.apiKey='';rememberMode();refreshAI();render();return;}
  if(t.name==='text-size'){state.textSize=TEXT_SIZES.includes(t.value)?t.value:'normal';try{localStorage.setItem('dasi.text-size',state.textSize);}catch{}render();return;}
  if(t.name==='stage-pref'){writeStagePreference(t.value);render();}
 });
@@ -436,5 +447,6 @@ document.addEventListener('compositionstart',()=>{composing=true;});
 document.addEventListener('compositionend',()=>{composing=false;setTimeout(refit);});
 addEventListener('storage',event=>{if(event.key!==storageKey)return;const fresh=readRecords();if(!fresh)return;saved=fresh;if(['home','history'].includes(state.view))render();});
 addEventListener('pagehide',()=>{persist();sounds.stop();stopSpeech();state.apiKey='';abortController?.abort();});
+restoreMode();
 render();
 preloadStageWhenIdle();
