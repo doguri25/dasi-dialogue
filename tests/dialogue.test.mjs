@@ -31,7 +31,7 @@ function say(s,c,text){
  const r=demoReply(s,c,text);
  for(const m of r.messages)s.messages.push({kind:'participant',phase:s.phase,target:s.target,...m,risk:r.risk,source:'scenario'});
  if(r.teacherChoices)s.messages.at(-1).nextQuestions=r.teacherChoices;
- if(preStep==='intro')markIntroductionSent(s);
+ if(preStep==='intro'&&!r.needsIntro)markIntroductionSent(s);
  return r;
 }
 const start=(c,variant='cooperative')=>completeApplication(newSession(c,variant));
@@ -242,4 +242,40 @@ test('the application does not report a broken promise before any promise was ma
 test('an apology that is not demanded is not read as pressure',()=>{
  for(const t of ['무조건 사과할 필요는 없어.','억지로 사과할 필요가 없어.','상대가 사과해 줬으면 좋겠니?'])assert.notEqual(classify(t),'pressure',t);
  for(const t of ['무조건 사과해.','억지로라도 사과해.','사과해 줘.'])assert.equal(classify(t),'pressure',t);
+});
+
+// v1.4.2: 교사가 직접 적은 말에도 물은 것에 맞게 답합니다.
+test('typed questions are read by what they ask',()=>{
+ const table={'앞으로 어떻게 됐으면 좋겠어?':'need','어떻게 해 줄까?':'need','선생님이 미안해.':'sorry','부모님께는 말씀드렸니?':'tell','무섭지는 않았니?':'feeling',
+  '또 그런 일이 있었니?':'again','다시 그런 적 있어?':'again','다시 그런 일이 있었다면, 지금 선생님이 어떻게 도와주면 좋겠니?':'need','어디서부터 이야기하면 좋겠니?':'story','어떤 이야기든 부모님께 말해도 되겠니?':'story'};
+ for(const [q,want] of Object.entries(table))assert.equal(classify(q),want,q);
+});
+test('a greeting alone does not count as explaining the meeting',()=>{
+ const c=byId('case-01');
+ for(const variant of ['cooperative','resistant','unsafe','relapse'])for(const target of ['v','a','g'])for(const hello of ['안녕?','무슨 일이 있었니?']){
+  const s={...start(c,variant),target},r=say(s,c,hello);
+  assert.equal(r.needsIntro,true,`${variant} ${target}`);assert.match(text(r,target),/자리/);assert.doesNotMatch(text(r,target),/알겠|설명은|설명해 주셔서|안심/);
+  assert.equal(preStepFor(s),'intro','the explanation is still offered');
+  const again=say(s,c,questionOptions(s,c)[0].text);assert.ok(!again.needsIntro);assert.equal(preStepFor(s),'story');assert.notEqual(text(again,target),text(r,target));
+ }
+ // 설명 없이 두 번 물으면 더 막지 않고 물은 것에 답합니다.
+ const s=start(c);say(s,c,'안녕?');assert.equal(text(say(s,c,'무슨 일이 있었니?'),'v'),c.victim.opening);assert.equal(preStepFor(s),'story');
+});
+test('asked which adult could help, the student names one',()=>{
+ for(const before of [[],['함께 만나지 않더라도 받을 수 있는 도움 중 네가 원하는 것은 무엇이니?']]){
+  const c=byId('case-01'),s=start(c,'unsafe');intro(s,c);for(const q of before)say(s,c,q);
+  assert.match(text(say(s,c,'다시 불편한 일이 생기면 곧바로 도움을 요청할 수 있는 어른은 누구일까?'),'v'),/담임선생님/);
+  assert.match(text(say(s,c,'누구한테 말하면 편하겠니?'),'v'),/선생님한테/);
+ }
+});
+test('an apology, a question about parents and a question about it happening again get their own answers',()=>{
+ for(const c of scenarios){
+  const s=start(c);intro(s,c);say(s,c,'무슨 일이 있었니?');
+  assert.match(text(say(s,c,'선생님이 미안해.'),'v'),/괜찮/);assert.match(text(say(s,c,'부모님께는 말씀드렸니?'),'v'),/집/);
+  assert.equal(text(say(s,c,'또 그런 일이 있었니?'),'v'),CASEBOOK[c.id].v.change);
+  for(let i=0;i<4;i++)assert.doesNotMatch(text(say(s,c,'앞으로 어떻게 됐으면 좋겠어?'),'v'),/기억나는 건 그게 다/);
+  const p={...start(c),phase:'post',target:'v'};assert.match(text(say(p,c,'다시 그런 일이 있었니?'),'v'),/다시 그런 일은 없었어요/);
+  const q={...start(c,'relapse'),phase:'post',target:'v'};assert.ok(text(say(q,c,'다시 그런 일이 있었니?'),'v').includes(CASEBOOK[c.id].v.still));
+  const o=start(c);o.target='a';intro(o,c);assert.equal(text(say(o,c,`${c.victim.name}의 마음은 어땠을까?`),'a'),CASEBOOK[c.id].a.guess);
+ }
 });

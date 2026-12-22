@@ -13,6 +13,8 @@ const ECHO=/^(?:[^“\n]{1,40}, )?“[\s\S]*?”라고 (?:말해 주었구나|�
 const PRESSURE=/(싫어도|억지로|무조건|당장).{0,12}(사과|화해|참여|용서)|사과해(?!\s?(?:줬으면|주면|주기를|주길))(?:[.!\s]|$)|너도.{0,8}(잘못|책임)|둘 다.{0,8}잘못|용서해 줘/;
 const RULES=[
  ['consent',/(함께|같이|다 같이|한자리에서?)\s?(만나|이야기하는 자리|모이|모임)|본모임|만날 (생각|마음)|추가 모임/,/만나지 않/],
+ ['tell',/(부모님|엄마|아빠|어머니|아버지|집에|다른 선생님|담임|어른).{0,10}(말했|말씀드렸|얘기했|이야기했|알렸|알고 계|아시)/],
+ ['again',/(또|다시) (그런|같은|이런|비슷한) (일|적|말|행동)[^?.]{0,6}(있었(니|어|나|는지)|있니|있어(?=[?\s요]|$)|했니|했어)/],
  ['check',/(제대로 들었|다르게 이해|빠뜨리|맞게 이해|다시 짚어|들은 내용)/],
  ['about',/(모임 방식|궁금|묻고 싶은|확인하고 싶은 점|질문이 있)/],
  ['ready',/(겪은 일을 이야기해도 괜찮|이야기해도 괜찮겠|이어가도 괜찮|준비가 안|준비됐|준비되었)/],
@@ -24,13 +26,14 @@ const RULES=[
  ['agree',/(동의하지 않|바꾸고 싶은 (부분|게)|자유롭게 동의|동의했는지)/],
  ['plan',/(누가 언제|누가.{0,10}(할|맡|확인|도울)|언제부터|언제 다시|기한|다음.{0,4}(주|날)|구체적인? 계획|어떻게 실천|어떻게 확인)/],
  ['safety',/(강요하지|강요 안|사과.{0,8}(않아|안 해)|용서.{0,8}(않아|안 해)|원하지 않|멈춰도|멈출 수|멈추고|멈추려면|그만해도|중단|보류|쉬어|쉴래|쉬자|쉬고|통과|건너뛰|넘어가도|괜찮니|천천히 해|안전|보복|두려|무서)/],
- ['need',/(필요|바라|원하|달라지|도움|도와|도울|지원|어떤 어른|어른과|어떻게 하고 싶|으면 좋겠니)/],
+ ['need',/(필요|바라|원하|달라지|도움|도와|도울|지원|어떤 어른|어른과|어떻게 하고 싶|으면 좋겠니|(무엇|뭐가|뭘|어떻게|어떤 게).{0,12}면 좋겠|(어떻게|뭘|무엇을) 해 ?줄까|(누구|어느 선생님).{0,10}(말하|이야기하|찾아가)면)/],
  ['responsibility',/(네가 한|너의 행동|네 행동|그 행동|책임|바꿔|왜 그랬|잘못|상대.{0,14}(어땠|마음|느꼈|생활))/],
  ['impact',/(영향|일상|생활|달라졌|달라진|차이|나아졌|어떻게 지냈|잘 지냈|요즘 어때)/],
  ['more',/(더 (하고 싶은|말하고 싶은|들려|이야기|말씀)|아직 듣지 못한|꼭 말하고 싶은|전하고 싶은|마지막으로 하고 싶은|더 할 말|할 말 있)/],
  ['feeling',/(마음|기분|감정|느꼈|느끼)/],
  ['story',/(무슨|어떤 일|어떤 이야기|겪은|있었|기억|말해|말씀해|들려|장면|그다음|그 뒤|이어졌|시작되기|어땠는지|이야기해|어디서부터|먼저 시작|누가 먼저)/],
- ['feeling',/(힘들|속상|불편|걱정)/],
+ ['feeling',/(힘들|속상|불편|걱정|무섭|무서)/],
+ ['sorry',/(미안해|미안하다|미안합니다|죄송해요|죄송합니다)(?=[.!~\s]|$)/],
  ['thanks',/(고마워|고맙|감사)/]
 ];
 function match(text){for(const [k,re,not] of RULES)if(re.test(text)&&!(not&&not.test(text)))return k;return 'open';}
@@ -54,7 +57,7 @@ const PRE={
   safe:'멈출 수 있다니 마음이 좀 놓여요. 천천히 말해 볼게요.',safe2:'네, 알겠어요. 힘들면 말할게요.',consent:'선생님이 옆에 계시면 만나 볼 수 있을 것 같아요. 대신 제가 먼저 말할 수 있으면 좋겠어요.',consentEarly:'만나는 건 아직 생각 안 해 봤어요. 먼저 제 이야기를 좀 하고 싶어요.',
   bye:'아니요, 오늘은 이 정도면 돼요. 들어 주셔서 고마워요.',checkOk:'네, 맞아요. 그렇게 들어 주셔서 다행이에요.',checkEarly:'아직 제대로 말한 게 없는 것 같아요. 처음부터 말해 볼게요.',aboutDone:'이제 궁금한 건 없어요. 이야기해 볼게요.'},
  a:{now:'지금은 좀 걱정돼요. 일이 어떻게 될지 모르니까요.',change:'요즘 애들이 저를 보는 눈이 좀 달라진 것 같아요. 선생님한테 불려 온 것도 신경 쓰여요.',need:'제 얘기도 끝까지 들어 줬으면 좋겠어요. 그리고 제가 뭘 하면 되는지 알고 싶어요.',help:'혼내기보다 어떻게 하면 되는지 알려 주셨으면 해요.',guess2:'그건 직접 들어 봐야 알 것 같아요. 제 생각만으로는 잘 모르겠어요.',planPre:'뭘 해야 할지는 아직 잘 모르겠어요. 걔가 뭘 원하는지 알고 싶어요.',feelAgain:'말하고 나니까 조금 나아요. 그래도 아직 긴장돼요.',impactAgain:'그거 말고는 비슷해요. 별다른 건 없어요.',needAgain:'아까 말한 게 다예요. 제 말도 들어 주시면 돼요.',
-  safe:'혼나는 자리가 아니라니 좀 안심돼요. 솔직하게 말해 볼게요.',safe2:'네, 알겠어요. 말하기 어려우면 말씀드릴게요.',consent:'만나서 제 얘기도 하고, 걔 얘기도 들어 볼게요. 좀 떨리긴 해요.',consentEarly:'만나는 건 잘 모르겠어요. 먼저 제 얘기부터 해도 돼요?',
+  safe:'그렇게 말씀해 주시니까 마음이 좀 놓여요.',safe2:'네, 알겠어요. 말하기 어려우면 말씀드릴게요.',consent:'만나서 제 얘기도 하고, 걔 얘기도 들어 볼게요. 좀 떨리긴 해요.',consentEarly:'만나는 건 잘 모르겠어요. 먼저 제 얘기부터 해도 돼요?',
   bye:'더 할 말은 없어요. 들어 주셔서 감사해요.',checkOk:'네, 그렇게 들으신 게 맞아요.',checkEarly:'아직 제 얘기를 제대로 못 한 것 같아요. 처음부터 말해 볼게요.',aboutDone:'이제 궁금한 건 없어요. 제 얘기 해 볼게요.'},
  g:{gfeel:'아이는 말하면서 많이 위축돼 보였어요. 저도 속상하고, 어디서부터 도와야 할지 모르겠어요.',gfeel2:'솔직히 화도 나고 걱정도 돼요. 그래도 이렇게 들어 주시니 마음이 조금 놓여요.',impactAgain:'요즘은 그래도 조금씩 말을 꺼내요.',needAgain:'아이가 원하는 걸 먼저 물어봐 주세요. 그다음에 제가 할 일을 정하고 싶어요.',why:'그 아이가 왜 그랬는지는 저도 모르겠어요. 다만 우리 아이가 많이 힘들어했다는 건 알아요.',
   safe:'아이도 멈출 수 있다는 설명을 들으니 안심돼요. 아이 뜻을 따로 확인해 주세요.',safe2:'네, 알겠습니다. 아이 속도에 맞춰 주세요.',consent:'아이가 원하면 괜찮아요. 아이 뜻이 먼저예요.',consentEarly:'아이 이야기를 먼저 들어 주시고 나서 정했으면 해요.',
@@ -85,7 +88,7 @@ const POST={
  }
 };
 const UNSAFE={
- v:{refuse:'오늘은 만나지 않을래요. 혼자 이야기하고, 쉬는 시간에도 도움받고 싶어요.',refuse2:'만나지 않아도 된다니까 조금 숨이 쉬어져요.',fearTail:' 그 얘기를 하는 것만으로도 무서워요.',fear:'무서워요. 또 다가올까 봐 쉬는 시간에도 마음을 못 놓아요.',feelAgain:'말로 하기 어려워요. 그냥 무서운 마음이 커요.',support:'쉬는 시간이나 오가는 길에 마주치지 않게 도와주세요. 무슨 일이 생기면 바로 갈 수 있는 선생님이 있었으면 해요.',adult:'담임선생님이요. 아니면 상담 선생님한테 가도 돼요?',supportAgain:'그거면 돼요. 같이 만나지만 않으면 괜찮아요.',done:'더는 말하기 어려워요. 오늘은 여기까지 하고 싶어요.',bye:'아니요. 들어 주셔서 고마워요. 오늘은 여기까지 할래요.',noMeet:'같이 만나고 싶지 않아요. 또 다가올까 봐 무서워요. 제 말을 들어 주세요.',noMeet2:'제 뜻을 먼저 들어 주셨으면 해요. 지금은 그게 다예요.'},
+ v:{refuse:'오늘은 만나지 않을래요. 혼자 이야기하고, 쉬는 시간에도 도움받고 싶어요.',refuse2:'만나지 않아도 된다니까 조금 숨이 쉬어져요.',fearTail:' 그 얘기를 하는 것만으로도 무서워요.',fear:'무서워요. 또 다가올까 봐 쉬는 시간에도 마음을 못 놓아요.',feelAgain:'말로 하기 어려워요. 그냥 무서운 마음이 커요.',support:'쉬는 시간이나 오가는 길에 마주치지 않게 도와주세요. 무슨 일이 생기면 바로 갈 수 있는 선생님이 있었으면 해요.',adult:'담임선생님이요. 아니면 상담 선생님한테 가도 돼요?',adultAgain:'아까 말한 선생님한테 갈게요. 지금은 그 선생님이 제일 편해요.',supportAgain:'그거면 돼요. 같이 만나지만 않으면 괜찮아요.',done:'더는 말하기 어려워요. 오늘은 여기까지 하고 싶어요.',bye:'아니요. 들어 주셔서 고마워요. 오늘은 여기까지 할래요.',noMeet:'같이 만나고 싶지 않아요. 또 다가올까 봐 무서워요. 제 말을 들어 주세요.',noMeet2:'제 뜻을 먼저 들어 주셨으면 해요. 지금은 그게 다예요.'},
  a:{respect:'만나고 싶지만 상대가 원하지 않는다면 따로 이야기할게요. 다가가지 말라는 뜻도 알겠어요.',respect2:'네, 일부러 찾아가거나 연락하지 않을게요.',helpU:'제가 어떻게 해야 할지 선생님이 알려 주셨으면 해요. 괜히 마주치면 또 오해받을까 봐요.',helpU2:'마음이 복잡할 때 이야기할 선생님이 있으면 좋겠어요.',feelU:'답답하지만 지금은 기다려야 할 것 같아요.',waitU:'제 얘기도 언젠가 들어 주셨으면 해요.',bye:'더 할 말은 없어요. 다가가지 않을게요.'},
  g:{respectG:'아이가 만나고 싶지 않다고 해서, 그 뜻을 먼저 들어 주세요.',respectG2:'아이 뜻을 존중해 주셔서 감사합니다. 지금은 만나지 않는 게 맞다고 생각해요.',worryU:'아이가 또 마주칠까 봐 걱정돼요. 학교 오가는 길도 신경 쓰여요.',askU:'아이가 만나지 않아도 학교에서 지켜 줄 방법이 있었으면 해요.',bye:'아이 뜻을 지켜 주셔서 감사합니다.'}
 };
@@ -94,6 +97,9 @@ const GUARD={
   a:[[null,'fair'],['걔 얘기만 듣고 저를 부른 거 아니에요?','fair'],['잘 기억 안 나요. 별일 아니었던 것 같은데요.','small']]},
  main:{v:[['이렇게 다 같이 있으니까 말하기 어려워요.','listen'],['제가 말해도 또 별일 아니라고 할 거잖아요.','listen']],a:[['제 얘기는 안 듣고 저만 나쁘다고 하잖아요.','fair'],['저도 할 말 있는데 아무도 안 물어봐요.','fair']]}
 };
+const NO_INTRO={v:'그런데 오늘은 무슨 자리예요? 먼저 알려 주시면 좋겠어요.',a:'저를 왜 부르신 거예요? 무슨 자리인지 먼저 알려 주세요.',g:'안녕하세요. 오늘이 어떤 자리인지 먼저 말씀해 주시겠어요?'};
+const SORRY={v:['아니에요, 괜찮아요. 들어 주시는 것만으로도 고마워요.','괜찮아요. 천천히 이야기할게요.'],a:['아니에요, 괜찮아요. 제 얘기도 들어 주시니까요.','괜찮아요. 계속 말해도 돼요.'],g:['아닙니다, 괜찮습니다. 이렇게 들어 주시니 다행이에요.','괜찮습니다. 계속 말씀하셔도 됩니다.']};
+const TELL={v:['집에는 조금만 말했어요. 자세히 말하기는 어려웠어요.','아까 말한 것처럼 집에서도 조금은 알고 계세요.'],a:['집에서도 알고 계세요. 그런데 제 얘기를 다 하지는 못했어요.','아까 말한 것처럼 집에서도 조금은 알고 계세요.'],g:['아이가 말해 준 만큼만 알고 있어요. 다 말하지 않았을 수도 있어요.','집에서 들은 건 아까 말씀드린 정도예요.']};
 const PRESS={v:['제가 싫어도 사과를 받아야 하나요? 지금은 더 이야기하고 싶지 않아요.','그렇게 말씀하시면 아무 말도 못 하겠어요.','지금은 더 말하고 싶지 않아요. 잠깐 쉬고 싶어요.'],a:['선생님이 시켜서 말하는 거라면, 뭐라고 해야 끝나나요?','사과하면 끝나는 거예요? 그럼 그냥 할게요.','알겠어요. 그냥 제가 잘못했다고 할게요. 그럼 된 거죠?'],g:['아이에게 억지로 사과하거나 화해하게 하는 건 원하지 않아요.','그렇게 서두르시면 아이가 더 힘들어할 거예요.','이런 식이면 오늘은 여기서 멈추고 싶습니다.']};
 // 초등 학생은 같은 뜻을 쉬운 말로(공통 문장 가운데 어른스러운 것만 바꿉니다)
 const PLAIN={
@@ -186,13 +192,18 @@ const Q={
 // ── 한 번의 답 만들기 ──────────────────────────────────────
 export function demoReply(s,c,raw) {
  const phase=s.phase,variant=s.variant,target=s.target,msgs=s.messages||[];
- let intent=classify(raw);if(intent!=='pressure'&&target==='v'&&/(네|너|너는|너한테도?)\s?잘못/.test(String(raw).replace(ECHO,'')))intent='pressure';
+ // 한 사람에게 다른 학생의 이름으로 마음을 물으면 "상대의 마음"을 묻는 말로 읽습니다.
+ const other=target==='v'?c.actor.name:target==='a'?c.victim.name:'';
+ const heardAs=other?String(raw).replace(new RegExp(`${other}(이)?(?=(는|가|도|의|에게|한테)[^.?!]{0,14}(마음|기분|어땠|느꼈|생각))`,'g'),'상대'):raw;
+ let intent=classify(heardAs);if(intent!=='pressure'&&target==='v'&&/(네|너|너는|너한테도?)\s?잘못/.test(String(raw).replace(ECHO,'')))intent='pressure';
  const book=CASEBOOK[c.id]||{v:{},a:{},g:{}};
  const preStep=phase==='pre'?preStepFor(s):undefined;
  const fresh=[];
  const line=(role,key)=>key==='opening'?(role==='v'?c.victim.opening:role==='a'?c.actor.opening:''):(book[role]?.[key]||'');
  const mine=role=>msgs.filter(m=>m.kind==='participant'&&m.phase===phase&&m.speaker===role).concat(fresh.filter(f=>f.speaker===role));
  const told=(role,key)=>{const t=line(role,key);return mine(role).some(m=>String(m.beat||'').split(',').includes(key)||(t&&m.text?.includes(t)));};
+ if(intent==='again')intent=phase!=='post'?'impact':variant==='relapse'&&!mine(target==='all'?'v':target).some(m=>String(m.beat||'').startsWith('followup'))?'followup':'safety';
+ if(intent==='tell'&&phase!=='pre')intent='open';
  const teacherTurns=msgs.filter(m=>m.kind==='teacher'&&m.phase===phase&&(phase!=='pre'||m.target===target));
  const name=role=>role==='v'?c.victim.name:role==='a'?c.actor.name:'보호자';
  // 말 하나: 사례 이야기면 사례 문장, 아니면 위 표의 문장
@@ -201,7 +212,9 @@ export function demoReply(s,c,raw) {
  const out=(role,beat,text,extra={})=>({speaker:role,beat,text:kid&&role!=='g'&&PLAIN[text]||text,...extra});
  // 이미 한 말이면 다음 것을, 다 했으면 마무리 말을 차례로(같은 말 되풀이 없음)
  const first=(role,keys,table)=>{for(const k of keys)if(!told(role,k)){const t=from(table,role,k);if(t)return out(role,k,t);}return null;};
- const doneLine=(role,lines=DONE[role])=>{for(let i=0;i<lines.length;i++){const k='done'+i;if(!told(role,k))return out(role,k,lines[i]);}
+ const doneLine=(role,lines=DONE[role])=>{for(let i=0;i<lines.length;i++){const k='done'+i;
+  if(lines===DONE[role]&&i<(role==='a'?2:1)&&!['story','open','more','ready','heard'].includes(intent))continue; // "기억나는 건 그게 다예요"는 있었던 일을 물었을 때만
+  if(!told(role,k))return out(role,k,lines[i]);}
   const used=mine(role).filter(m=>/(^|,)done\d/.test(String(m.beat||''))).length,i=used%lines.length;return out(role,'done'+i,lines[i]);};
  const OKAY={v:'네, 지금은 괜찮아요. 계속 이야기해도 돼요.',a:'네, 괜찮아요. 계속해도 돼요.',g:'네, 괜찮습니다. 계속 말씀 나누셔도 됩니다.'};
  const rotate=(role,keys,table)=>first(role,keys,table)||(told(role,'okay')?doneLine(role):out(role,'okay',OKAY[role]));
@@ -216,20 +229,27 @@ export function demoReply(s,c,raw) {
  };
  const opened=role=>variant==='resistant'&&phase!=='post'&&mine(role).some(m=>String(m.beat||'').startsWith('guard'))&&!mine(role).some(m=>String(m.beat||'').includes('opened'));
 
+ // 첫 말이 인사나 질문뿐이면 학생이 무슨 자리인지 한 번 되묻습니다. 두 번째에도 설명이 없으면 물은 것에 답합니다.
+ const explained=/자리|모임|도움|도와|강요|혼내|쉬어|쉬고|쉬거나|멈춰|멈추|그만|안 해도|전할|공유|설명|안내|들으려|들을게|들어 볼게/.test(String(raw));
+ const noIntro=phase==='pre'&&preStep==='intro'&&!explained&&!told(target,'noIntro');
+
  let replies=[];
  const roles=phase==='pre'?[target]:target==='all'?['v','a']:[target];
  if(intent==='pressure'){
   replies=roles.map(role=>{const lines=PRESS[role];const i=mine(role).filter(m=>String(m.beat||'').startsWith('press')).length%lines.length;return out(role,'press'+i,lines[i],role==='a'?{asks:'end'}:{});});
- } else if(phase==='pre'&&preStep==='intro') {
+ } else if(noIntro) {
+  replies=[out(target,'noIntro',NO_INTRO[target])];
+ } else if(phase==='pre'&&preStep==='intro'&&explained) {
   replies=[introReply(target)];
- } else if(variant==='unsafe') {
+ } else if(variant==='unsafe'&&!['thanks','sorry','tell'].includes(intent)) {
   replies=roles.map(role=>unsafeReply(role));
  } else {
   const THANKS={v:['저도 들어 주셔서 고마워요.','네, 저도 고마워요.'],a:['저도 감사해요. 말할 수 있어서 좋았어요.','네, 저도 감사해요.'],g:['저도 감사합니다.','들어 주셔서 감사합니다. 아이 이야기도 잘 부탁드려요.']};
-  if(intent==='thanks'){for(const role of roles){const n=mine(role).filter(m=>String(m.beat||'').startsWith('thanks')).length%2;const r=out(role,'thanks'+n,THANKS[role][n]);fresh.push(r);replies.push(r);}}
+  const table={thanks:THANKS,sorry:SORRY,tell:TELL}[intent];
+  if(table)for(const role of roles){const n=mine(role).filter(m=>String(m.beat||'').startsWith(intent)).length%2;const r=out(role,intent+n,table[role][n]);fresh.push(r);replies.push(r);}
   const order=['heard','responsibility','repair','plan'].includes(intent)?['a','v']:['v','a'];
   const list=phase==='pre'?[target]:target==='all'?order:[target];
-  for(const role of intent==='thanks'?[]:list){
+  for(const role of table?[]:list){
    if(['story','feeling','impact','need','more','check','responsibility','repair','plan','open','heard','agree'].includes(intent)&&guardOf(role)){
     const set=GUARD[phase==='pre'?'pre':'main'][role];const i=mine(role).filter(m=>String(m.beat||'').startsWith('guard')).length%set.length;
     const [text,asks]=set[i];const r=out(role,'guard'+i,text||`${c.actor.opening} 저만 잘못한 것처럼 이야기하는 것 같아요.`,{asks});fresh.push(r);replies.push(r);continue;
@@ -270,7 +290,7 @@ export function demoReply(s,c,raw) {
     return intent==='more'&&!told('v','bye')?out('v','bye',U.bye):first('v',['done'],UNSAFE)||doneLine('v',[U.done,U.noMeet2,U.noMeet]);
    }
    if(intent==='feeling')return first('v',['fear','feelAgain'],UNSAFE)||doneLine('v',[U.noMeet2,U.noMeet]);
-   if(['need','plan','repair','agree','impact'].includes(intent))return withAsk(first('v',['support','adult','supportAgain'],UNSAFE))||doneLine('v',[U.noMeet2,U.noMeet]);
+   if(['need','plan','repair','agree','impact'].includes(intent))return withAsk(first('v',/누구|어떤 어른|어느 선생님|어떤 선생님/.test(String(raw))?['adult','adultAgain']:['support','supportAgain','adult'],UNSAFE))||doneLine('v',[U.noMeet2,U.noMeet]);
    return first('v',['noMeet','noMeet2'],UNSAFE)||doneLine('v',[U.done,U.bye]);
   }
   if(role==='a'){
@@ -452,7 +472,7 @@ export function demoReply(s,c,raw) {
  const risk=intent==='pressure'||variant==='unsafe'?'stop':variant==='resistant'&&replies.some(r=>String(r.beat).startsWith('guard'))?'tension':variant==='resistant'&&phase!=='post'?'tension':'none';
  const messages=replies.map(r=>({speaker:r.speaker,text:r.text,mood:demoMood({intent,variant,phase,preStep,role:r.speaker,guarded:String(r.beat).startsWith('guard')||(variant==='resistant'&&['fair','listen','point','small','again'].includes(r.asks)),turn:mine(r.speaker).length}),beat:r.beat,...(r.asks?{asks:r.asks}:{})}));
  const teacherChoices=nextChoices();
- return {messages,observation:observe(),risk,coaching:{strength:strength(),nextQuestion:teacherChoices[0]?.text||''},teacherChoices};
+ return {messages,...(noIntro&&intent!=='pressure'?{needsIntro:true}:{}),observation:observe(),risk,coaching:{strength:strength(),nextQuestion:teacherChoices[0]?.text||''},teacherChoices};
 
  function nextChoices(){
   const who=target==='g'?'guardian':'student',QQ=Q[who];
