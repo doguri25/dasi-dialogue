@@ -8,7 +8,7 @@ import {canRetry,retryLastTurn} from './retry.js';
 import {sceneAt} from './replay.js';
 import {createSounds} from './sounds.js';
 import {startSession,defaultOutcome,worthKeeping,upsertRecord,remainingChecks} from './flow.js';
-import {getStage,readStagePreference,writeStagePreference,stageMode,onStageNotice,preloadStage,preloadStageWhenIdle} from './stage/index.js';
+import {getStage,readStagePreference,writeStagePreference,stageMode,onStageNotice,preloadStage,warmStage,warmStageWhenIdle} from './stage/index.js';
 import {VERSION} from './version.js';
 import {navigate,flyFrom,popIn,fadeUp,ghostTo,bump,glow,stagger} from './motion.js';
 import {e} from './views/ui.js';
@@ -338,7 +338,7 @@ addEventListener('beforeprint',preparePrint);
 const actions={
  go:b=>go(b.dataset.view),
  quick:()=>start(scenarios[0].id,'cooperative'),
- case:b=>{const c=scenarios.find(x=>x.id===b.dataset.id);if(!c)return;preloadStage();showDialog(caseDialog(c),'case-dialog','case');$('#modal .start-option')?.focus({preventScroll:true});},
+ case:b=>{const c=scenarios.find(x=>x.id===b.dataset.id);if(!c)return;warmStage(c);showDialog(caseDialog(c),'case-dialog','case');$('#modal .start-option')?.focus({preventScroll:true});},
  // 팝업을 닫고 시작합니다. 사례 카드의 제목이 연습실 제목으로 이어지게(공유 요소 전환)
  start:b=>{const {id,variant}=b.dataset,title=document.querySelector(`.case[data-id="${id}"] .case-title`);closeDialog();if(title)title.style.viewTransitionName='case-hero';start(id,variant);},
  resume:b=>{if(state.session?.id===b.dataset.id&&!state.session.finished){go('room');}else open(saved.find(x=>x.id===b.dataset.id));},
@@ -449,4 +449,4 @@ addEventListener('storage',event=>{if(event.key!==storageKey)return;const fresh=
 addEventListener('pagehide',()=>{persist();sounds.stop();stopSpeech();state.apiKey='';abortController?.abort();});
 restoreMode();
 render();
-preloadStageWhenIdle();
+warmStageWhenIdle(scenarios[0]);

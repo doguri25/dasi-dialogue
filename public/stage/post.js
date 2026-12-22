@@ -40,7 +40,7 @@ void main(){
 }`;
 
 export function createPost(T,renderer,scene,camera) {
- let composer=null,bloom=null,grade=null,rt=null,blur=true;
+ let composer=null,bloom=null,grade=null,rt=null,blur=true,quads=null,plane=null;
  try{
   rt=new T.WebGLRenderTarget(2,2,{type:T.HalfFloatType,samples:4});
   composer=new T.EffectComposer(renderer,rt);
@@ -59,11 +59,15 @@ export function createPost(T,renderer,scene,camera) {
   const draw=grade.render.bind(grade);
   grade.render=(r,write,read,...rest)=>{grade.uniforms.tDepth.value=read.depthTexture;grade.uniforms.uBlur.value=blur&&read.depthTexture?1:0;draw(r,write,read,...rest);};
   composer.addPass(new T.OutputPass());
- }catch{composer?.dispose?.();composer=null;rt?.dispose();rt=null;}
+  // 첫 장면 전에 장면 셰이더와 함께 준비할 후처리 셰이더(그리지는 않음)
+  quads=new T.Scene();plane=new T.PlaneGeometry(1,1);plane.deleteAttribute('normal');   // 실제 후처리 판처럼 법선 없이(있으면 다른 셰이더로 쳐서 다시 만듦)
+  for(const m of [bloom.materialHighPassFilter,...bloom.separableBlurMaterials,bloom.compositeMaterial,bloom.blendMaterial,grade.material])quads.add(new T.Mesh(plane,m));
+ }catch{composer?.dispose?.();composer=null;rt?.dispose();rt=null;quads=null;}
  let mood=0,moodTarget=0;
  return {
   get active(){return !!composer;},
   get target(){return composer?rt:null;},   // 장면이 실제로 그려지는 렌더 타깃(셰이더 미리 컴파일에 씀)
+  get passes(){return quads;},   // 후처리 재질을 모은 장면(셰이더 미리 컴파일에 씀)
   setSize(w,h){if(!composer)return;composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(w,h);grade.uniforms.uAspect.value=w/Math.max(1,h);},
   setBloom(on){if(bloom)bloom.enabled=on;},
   setBlur(on){blur=!!on;},
@@ -76,6 +80,6 @@ export function createPost(T,renderer,scene,camera) {
    grade.uniforms.uTime.value=time;grade.uniforms.uMood.value=mood;
    composer.render(dt);
   },
-  dispose(){composer?.dispose?.();rt?.dispose();}
+  dispose(){composer?.dispose?.();rt?.dispose();plane?.dispose();}
  };
 }

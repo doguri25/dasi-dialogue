@@ -43,6 +43,9 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
  });
  const pointerAt=(x,y)=>{if(x==null)return renderer?.setPointer(null);const r=element.getBoundingClientRect();if(!r.width||!r.height)return;renderer?.setPointer(((x-r.left)/r.width)*2-1,1-((y-r.top)/r.height)*2);};
 
+ // 아직 한 번도 보여 주지 않은 무대(미리 준비하는 중)의 알림은 모아 두었다가, 연습실에 들어갔을 때 그때도 그림 무대면 알립니다.
+ let shown=false,held='';
+ const notice=text=>{if(shown)onNotice?.(text);else held=text;};
  let renderer=null,loading=null,state='idle',token=0,skipLine=false,voice=null,detached=true,swapping=false,lastTeacherAt=-1e9,thinkTimer=0,attendTimer=0;
  let cast={scenario:null,phase:'pre',target:'v',seats:[],key:''};
  const roleState=new Map();   // role → {state, mood, intensity}
@@ -69,7 +72,7 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
    try{const create=await load3D();if(gen!==generation)return renderer;next=await create(container,{reducedMotion,bestLevel,onSlow:()=>{if(slowFallback)fallback('slow');},onFirstFrame:()=>{if(gen===generation)element.dataset.stageReady='1';}});}
    catch{next=null;}
    if(gen!==generation){next?.dispose();return renderer;}
-   if(!next){onNotice?.('이 기기에서는 3D 장면을 열 수 없어 그림 무대로 보여 드려요.');kind='2d';}
+   if(!next){notice('이 기기에서는 3D 장면을 열 수 없어 그림 무대로 보여 드려요.');kind='2d';}
   }
   if(kind==='2d')next=createFlat(container);
   const old=renderer;renderer=guard(next);
@@ -90,8 +93,8 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   if(swapping||element.dataset.stageMode==='2d')return;
   swapping=true;
   const from=renderer,lostLevel=from?.debug?.level??0;
-  if(reason==='slow'){try{localStorage.setItem('dasi.stage.slow','1');}catch{}onNotice?.('화면이 느려 그림 무대로 바꿨어요. 설정에서 3D를 다시 켤 수 있어요.');}
-  else onNotice?.('그래픽 장치가 멈춰 그림 무대로 바꿨어요.');
+  if(reason==='slow'){try{localStorage.setItem('dasi.stage.slow','1');}catch{}notice('화면이 느려 그림 무대로 바꿨어요. 설정에서 3D를 다시 켤 수 있어요.');}
+  else notice('그래픽 장치가 멈춰 그림 무대로 바꿨어요.');
   // 문맥이 끊긴 때만 돌아오기를 기다립니다. 그리기 오류로 바꾼 경우에는 돌아올 문맥이 없습니다.
   cancelRestore();
   if(reason==='lost'&&why==='context'&&rebuilds<MAX_REBUILDS&&from?.watchRestore)restoreWatch=from.watchRestore(()=>{restoreWatch=null;rebuild(lostLevel+1);})||null;
@@ -101,7 +104,7 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   // 그사이 다른 무대를 골랐다면(설정에서 3D 끄기·켜기) 그 선택을 따릅니다.
   if(generation!==restoreGen||element.dataset.stageMode!=='2d')return;
   rebuilds++;
-  loading=useRenderer('3d',{bestLevel}).then(r=>{if(element.dataset.stageMode==='3d')onNotice?.('그래픽 장치가 돌아와 3D 장면을 다시 열었어요.');return r;});
+  loading=useRenderer('3d',{bestLevel}).then(r=>{if(element.dataset.stageMode==='3d'){if(shown)notice('그래픽 장치가 돌아와 3D 장면을 다시 열었어요.');else held='';}return r;});
  }
  loading=useRenderer(mode);
 
@@ -179,8 +182,17 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   attach(slot){
    if(!slot)return;
    if(element.parentNode!==slot)slot.appendChild(element);
-   detached=false;renderer?.resume();renderer?.resize?.();
+   detached=false;shown=true;renderer?.resume();renderer?.resize?.();
+   if(held&&renderer){const text=held;held='';if(element.dataset.stageMode==='2d')onNotice?.(text);}
    if(cast.phase==='lobby')lobby(token);   /* 첫 화면에 돌아오면 대화실의 이야기를 다시 시작합니다 */
+  },
+  // 연습실에 들어가기 전에(첫 화면에서 한가할 때, 사례를 열어 볼 때) 그 사례의 장면을 미리 준비합니다. 보이고 있는 무대는 건드리지 않습니다.
+  async warm(scenario){
+   if(!detached||element.dataset.stageMode!=='3d')return;
+   await loading;
+   if(!detached||element.dataset.stageMode!=='3d')return;
+   if(scenario)api.setCast({scenario,phase:'pre',target:'v',sessionId:'warm'});
+   await renderer?.warm?.();
   },
   detach(){interrupt();clearTimeout(thinkTimer);state='idle';setHost();setSpeaker(null);hideCaption();detached=true;renderer?.pause();element.remove();},
   setCast({scenario,phase='pre',target='v',moods={},sessionId=''}={}){

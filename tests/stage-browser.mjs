@@ -98,7 +98,7 @@ try{
  }
  if(run('director'))results.push('director: captions, skip, interrupt, order, 2D, context loss');
 
- // 4. 첫 화면(v1.0): 3D 미리보기가 없으므로 3D 파일도 WebGL 검사도 하지 않음. 연습실에 들어가야 3D를 불러옴. 설정에서 끌 수 있음.
+ // 4. 첫 화면: 그려지는 동안에는 3D 파일도 WebGL도 쓰지 않음. 한가해지면 무대를 숨은 채로 미리 준비하고, 연습실에서는 그 무대를 그대로 씀. 설정에서 끌 수 있음.
  if(run('library')){
   const page=await browser.newPage({viewport:{width:1366,height:820},locale:'ko-KR'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -107,13 +107,19 @@ try{
   const threeLoads=()=>page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>/three-stage|render3d/.test(r.name)).length);
   const home=await page.evaluate(()=>({gl:window.__firstGL??null,three:performance.getEntriesByType('resource').some(r=>/three-stage|render3d/.test(r.name))}));
   assert.deepEqual(home,{gl:null,three:false},'the first screen draws without 3D files and makes no WebGL context');
-  // 첫 화면을 다 그리고 한가해지면 3D 파일만 미리 받아 둡니다(WebGL은 만들지 않음). 연습실에 들어가면 다시 받지 않습니다.
-  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>/three-stage/.test(r.name)),null,{timeout:15000});
-  assert.equal(await page.evaluate(()=>window.__firstGL??null),null,'preloading 3D files makes no WebGL context');
+  // 첫 화면을 다 그리고 한가해지면 3D 파일을 받고, 방·셰이더·숨은 첫 장면까지 미리 준비합니다. 연습실에 들어가면 다시 받거나 만들지 않습니다.
+  const stageInfo=()=>page.evaluate(()=>{const d=window.__stage();return d?.renderer?{warmed:d.renderer.debug.warmed===true,programs:d.renderer.debug.programs||null,frames:d.renderer.frames,canvas:(window.__canvas??=d.renderer.canvas)===d.renderer.canvas}:null;});
+  await page.evaluate(async()=>{window.__stage=(await import('./stage/index.js')).currentStage;});
+  await page.waitForFunction(()=>window.__stage()?.renderer?.debug.warmed===true,null,{timeout:60000});
+  assert.deepEqual(await stageInfo(),{warmed:true,programs:null,frames:false,canvas:true},'the stage is prepared before a dialogue starts, and nothing is shown yet');
+  assert.equal(await page.locator('.stage-host').count(),0,'the prepared stage is not on the first screen');
   const preloaded=await threeLoads();assert.ok(preloaded>=2,'render3d and three are preloaded');
   await page.locator('[data-action="quick"]').click();await page.locator('#stage-slot .stage-host[data-stage-mode="3d"]').waitFor({timeout:60000});
   await page.waitForFunction(()=>document.querySelector('#stage-slot canvas'),null,{timeout:60000});
   assert.equal(await threeLoads(),preloaded,'entering the room reuses the preloaded 3D files');
+  await page.locator('#stage-slot .stage-host[data-stage-ready="1"]').waitFor({timeout:60000});
+  const entered=await stageInfo();assert.equal(entered.canvas,true,'the prepared stage is the one that is shown');
+  assert.ok(entered.programs.afterFirst-entered.programs.beforeFirst<=1,`the first visible frame compiles nothing new (${JSON.stringify(entered.programs)})`);
   await page.waitForFunction(()=>document.querySelector('#stage-slot canvas'),null,{timeout:60000});
   await page.locator('.room-bar [data-action="settings"]').click();await page.locator('input[name="stage-pref"][value="off"]').check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('dasi.stage')),'off');
@@ -126,7 +132,16 @@ try{
   await off.goto(base);await off.locator('.case').first().waitFor();await off.waitForTimeout(6000);
   assert.equal(await off.evaluate(()=>performance.getEntriesByType('resource').some(r=>/three-stage|render3d/.test(r.name))),false,'no 3D preloading when 3D is turned off');
   await off.close();
-  results.push('library: no 3D or WebGL while the first screen draws, 3D files preloaded when idle (not when off), 3D in the room, preference off applies at once');
+  // 미리 준비하다 실패하면 첫 화면에서는 조용히 있다가, 연습실에 들어갔을 때 그림 무대와 함께 알립니다.
+  const broken=await browser.newPage({viewport:{width:1366,height:820},locale:'ko-KR'});
+  await broken.route('**/stage/render3d.js',r=>r.abort());
+  await broken.goto(base);await broken.locator('.case').first().waitFor();
+  await broken.evaluate(async()=>{window.__stage=(await import('./stage/index.js')).currentStage;});
+  await broken.waitForFunction(()=>window.__stage()?.mode==='2d',null,{timeout:30000});
+  assert.equal(await broken.locator('#toast.show').count(),0,'a failed preparation is not announced on the first screen');
+  await broken.locator('[data-action="quick"]').click();await broken.locator('#toast.show',{hasText:'그림 무대로 보여 드려요'}).waitFor({timeout:15000});
+  await broken.close();
+  results.push('library: no 3D or WebGL while the first screen draws, the stage prepared when idle (not when off, silent when it fails), 3D in the room, preference off applies at once');
   // 3D를 불러오는 중에 화면을 떠나도 크기 0인 화면에 그리지 않음(그래픽 오류 폭주 → 탐색 멈춤 회귀 방지)
   const quick=await browser.newPage({viewport:{width:1440,height:900},locale:'ko-KR'});
   const gl=[];quick.on('console',m=>{if(/GL_INVALID|incomplete/i.test(m.text()))gl.push(m.text());});
@@ -418,21 +433,34 @@ try{
   const {page,errors}=await labPage('cast=main&mood=calm',{width:1280,height:720,scale:1});
   const p=await page.evaluate(()=>window.__lab.renderer.debug.programs);
   assert.ok(p&&p.beforeFirst>=15,`scene shaders are prepared before the first frame (${JSON.stringify(p)})`);
-  assert.ok(p.afterFirst-p.beforeFirst<=12,`the first frame compiles only post-processing and shadow shaders (${p.afterFirst-p.beforeFirst} new)`);
+  assert.ok(p.afterFirst-p.beforeFirst<=3,`the first frame compiles only the output and shadow shaders (${p.afterFirst-p.beforeFirst} new)`);
   assert.deepEqual(errors,[]);await page.close();
   // 불러오는 표시: 첫 프레임을 그리기 전에는 무대 위에 반짝이는 표시가 남고(빈 회색 판이 아님), 그린 뒤에 3D가 나타납니다.
   const lab=await labPage('director=1&mode=3d&noslow=1',{width:1280,height:720,scale:1});
   await lab.page.waitForFunction(()=>document.querySelector('.stage-host').dataset.stageReady==='1',null,{timeout:30000});
   const cue=await lab.page.evaluate(async()=>{
    const host=document.querySelector('.stage-host'),view=host.querySelector('.stage-view'),canvas=view.querySelector('canvas');
-   const look=()=>({shimmer:getComputedStyle(view,'::after').animationName,canvas:getComputedStyle(canvas).opacity});
+   const look=()=>({shimmer:getComputedStyle(view,'::after').animationName,canvas:getComputedStyle(canvas).opacity,backdrop:getComputedStyle(view).backgroundImage});
    const ready=look();delete host.dataset.stageReady;const waiting=look();host.dataset.stageReady='1';
    return {ready,waiting};
   });
   assert.equal(cue.waiting.shimmer,'stage-shimmer','the loading shimmer stays until the first 3D frame');
   assert.equal(cue.waiting.canvas,'0','the canvas stays hidden until it has drawn');
+  assert.match(cue.waiting.backdrop,/^url\("data:image/,'a blurred room shows behind the shimmer instead of an empty panel');
   assert.equal(cue.ready.shimmer,'none','the shimmer stops once 3D is drawn');
   assert.deepEqual(lab.errors,[]);await lab.page.close();
+  // 미리 준비하는 도중에 들어가거나 사람이 바뀌어도, 나눠 그리느라 가려 둔 물건은 바로 모두 돌아옵니다.
+  const mid=await browser.newPage({viewport:{width:960,height:600},locale:'ko-KR'});await mid.goto(`${base}/stage-lab.html?director=1&mode=2d`);
+  const held=await mid.evaluate(async()=>{
+   const {createRenderer3D}=await import('./stage/render3d.js'),box=document.createElement('div');Object.assign(box.style,{position:'fixed',inset:'0',width:'480px',height:'300px'});
+   const r=await createRenderer3D(box,{}),seat=lookKey=>r.setCast({phase:'pre',seats:[{role:'v',lookKey,mood:'calm'}]}),until=async f=>{for(let i=0;i<600&&!f();i++)await new Promise(q=>setTimeout(q,20));return f();},out={};
+   r.pause();seat('elementary-a');r.warm();out.during=await until(()=>r.held>0);
+   seat('high-b');out.afterChange=r.held;
+   r.warm();await until(()=>r.held>0);document.body.append(box);r.resume();out.afterEntering=r.held;
+   out.drawn=await until(()=>r.frames);out.end=[r.held,r.debug.warmed];r.dispose();return out;
+  });
+  assert.deepEqual(held,{during:true,afterChange:0,afterEntering:0,drawn:true,end:[0,false]},'nothing stays hidden when the preparation is interrupted');await mid.close();
+  results.push('warm: nothing stays hidden when interrupted');
   results.push('warm: shaders prepared for the post-processing target, loading shimmer until the first 3D frame');
  }
  if(run('shelf')){

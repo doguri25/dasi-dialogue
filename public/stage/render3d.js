@@ -11,23 +11,30 @@ const TENSION={calm:0,open:-.2,hesitant:.25,anxious:.6,defensive:.55,upset:.5,wi
 // 앉은 2등신 캐릭터의 머리 가운데 높이(바닥 기준)
 const HEAD_Y={elementary:.68,middle:.7,high:.72,adult:.74,undefined:.7};
 
-export async function createRenderer3D(container,{reducedMotion=false,preserveDrawingBuffer=false,onSlow,onFirstFrame,bestLevel=0,fixedLevel}={}) {
+// 만드는 일을 짧게 나눠, 그 사이에 누르기·쓰기·화면 전환이 끼어들 수 있게 합니다.
+const breathe=()=>new Promise(r=>setTimeout(r));
+
+export async function createRenderer3D(container,{reducedMotion=false,preserveDrawingBuffer=false,onSlow,onFirstFrame,bestLevel=0,fixedLevel,checkShaders=false}={}) {
  const canvas=document.createElement('canvas');canvas.className='stage-canvas-3d';container.appendChild(canvas);
  let renderer;
  try{renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer});}
  catch(err){canvas.remove();throw err;}
  if(!renderer.capabilities.isWebGL2){renderer.dispose();canvas.remove();throw new Error('WebGL2가 필요합니다.');}
+ renderer.debug.checkShaderErrors=checkShaders;   // 셰이더마다 오류를 되묻는 일은 그래픽 장치를 기다리게 하므로 개발용 실험실에서만 합니다
  renderer.outputColorSpace=T.SRGBColorSpace;
  // 중립(Khronos PBR Neutral) 톤 매핑: ACES는 살갗을 누렇고 뿌옇게 바꾸므로, 칠한 색이 그대로 보이는 쪽을 씁니다.
  renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=.98;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
 
+ await breathe();
  const scene=new T.Scene();scene.background=new T.Color('#efe6d6');
  const room=buildRoom(T,{anisotropy:renderer.capabilities.getMaxAnisotropy?.()||1,still:reducedMotion});scene.add(room.group);
+ await breathe();
  // 반사광은 이 방을 본뜬 장면에서 굽습니다(실패하면 three.js의 기본 방 조명).
  let env=null;try{env=room.environment(renderer);}catch{env=null;}
  if(!env){const pm=new T.PMREMGenerator(renderer);env=pm.fromScene(new T.RoomEnvironment(),.04);pm.dispose();}
  scene.environment=env.texture;scene.environmentIntensity=.55;
+ await breathe();
  const camera=new T.PerspectiveCamera(40,16/10,.05,30);
  const post=createPost(T,renderer,scene,camera);
 
@@ -81,6 +88,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  function applyQuality(){const q=QUALITY_LEVELS[level];room.setShadows(q.shadows);renderer.shadowMap.enabled=q.shadows;post.setBloom(q.bloom);post.setBlur(q.blur);room.setFine(q.fine);room.setDetail(q.atmosphere);for(const c of cast.values())c.char.setFine?.(q.fine);resize();}
 
  function setCast({seats=[],phase:ph='pre'}={}){
+  stopWarm();debug.warmed=false;
   phase=ph;const roles=seats.map(s=>s.role);
   for(const [role,c] of cast){const seat=seats.find(s=>s.role===role);if(!seat||seat.lookKey!==c.lookKey){c.char.dispose();cast.delete(role);}}
   // 의자 천은 그 자리에 앉는 캐릭터의 옷과 겹치지 않는 색으로 고릅니다.
@@ -99,15 +107,56 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  }
  // 셰이더 미리 컴파일: 장면은 화면이 아니라 후처리의 렌더 타깃에 그려지므로 그 타깃에 맞춘 셰이더를 준비합니다.
  // 화면용으로 준비하면 쓰이지 않고, 첫 프레임에 장면 셰이더를 모두 다시 컴파일해 무대가 늦게 뜹니다.
- // 첫 프레임 전에는 병렬 컴파일(compileAsync)을 기다려 그리는 동안 화면이 멈추지 않게 합니다(최대 3초).
+ // 첫 프레임 전에는 병렬 컴파일(compileAsync)을 기다려 그리는 동안 화면이 멈추지 않게 합니다(최대 3초). 후처리 셰이더도 함께 준비합니다.
  let warming=null;
  function prepare(){
   const prev=renderer.getRenderTarget();
   try{
    renderer.setRenderTarget(post.target||null);
-   if(!started&&renderer.compileAsync){const w=Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,3000))]).catch(()=>{});warming=w;w.then(()=>{if(warming===w)warming=null;});}
+   if(!started&&renderer.compileAsync){const jobs=[renderer.compileAsync(scene,camera)];if(post.passes)jobs.push(renderer.compileAsync(post.passes,camera));const w=Promise.race([Promise.all(jobs).then(link),new Promise(r=>setTimeout(r,3000))]).catch(()=>{});warming=w;w.then(()=>{if(warming===w)warming=null;});}
    else renderer.compile(scene,camera);
   }catch{}finally{renderer.setRenderTarget(prev);}
+ }
+ // 병렬 컴파일을 지원하지 않는 브라우저는 셰이더를 처음 쓸 때 하나씩 멈춰 준비합니다. 한꺼번에 멈추지 않게 조금씩 나눠 끝내 둡니다.
+ async function link(){
+  let at=performance.now();
+  for(const program of [...renderer.info.programs||[]]){
+   if(lost||disposed)return;
+   program.getUniforms?.();
+   if(performance.now()-at>12){await breathe();at=performance.now();}
+  }
+ }
+ // 연습실에 들어가기 전에(무대가 아직 화면에 없을 때) 작은 숨은 화면에 그려 둡니다. 그래픽 장치는 처음 그릴 때
+ // 남은 셰이더·질감·그림자를 준비하므로, 이 일을 미리 해 두면 들어가자마자 첫 장면이 뜹니다. 보이는 첫 프레임(started)으로는 치지 않습니다.
+ // 셰이더 몇 개씩 나눠 그려 첫 화면이 멈추지 않게 합니다. 그사이 연습실에 들어가거나 사람이 바뀌면 가려 둔 것을 바로 되돌리고 그만둡니다.
+ let warmTurn=0,hidden=[];
+ function stopWarm(){warmTurn++;for(const o of hidden)o.visible=true;hidden=[];}
+ async function warm(){
+  while(warming)await warming;
+  const idle=()=>paused&&!started&&!lost&&!disposed;
+  if(!idle()||debug.warmed)return;
+  stopWarm();const turn=warmTurn,mine=()=>idle()&&turn===warmTurn;
+  const groups=new Map();
+  scene.traverse(o=>{if(!o.visible||!o.material||Array.isArray(o.material))return;const k=renderer.properties.get(o.material).currentProgram||o.material;groups.has(k)?groups.get(k).push(o):groups.set(k,[o]);});
+  hidden=[...groups.values()].flat();for(const o of hidden)o.visible=false;
+  try{
+   renderer.setPixelRatio(1);renderer.setSize(160,100,false);post.setSize(160,100);sized='';
+   camera.clearViewOffset();camera.aspect=1.6;camera.position.copy(camPos);camera.lookAt(camLook);applyFov();
+   const steps=[...groups.values()];
+   for(let i=-3;i<steps.length;i+=3){
+    for(const o of steps.slice(Math.max(0,i),i+3).flat())o.visible=true;
+    post.render(0,0);await drawn();
+    if(!mine())return;
+   }
+   debug.warmed=true;
+  }catch{}finally{if(turn===warmTurn)stopWarm();}
+ }
+ // 화면에 붙지 않은 캔버스의 그리기 명령은 브라우저와 그래픽 계층이 쌓아만 둡니다. 그대로 두면 미리 그린 일이 연습실에 들어간 뒤로 밀리므로,
+ // 표식(fence)을 넣고 끝났는지 물어 실제로 그리게 합니다. 화면을 멈추지 않도록 기다리지 않고 묻기만 합니다(최대 약 5초).
+ async function drawn(){
+  const gl=renderer.getContext(),mark=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!mark)return;
+  for(let i=0;i<250&&!lost&&!disposed&&gl.clientWaitSync(mark,gl.SYNC_FLUSH_COMMANDS_BIT,0)===gl.TIMEOUT_EXPIRED;i++)await new Promise(r=>setTimeout(r,20));
+  gl.deleteSync(mark);
  }
  function updateTension(){let t=0,n=0;for(const c of cast.values()){t+=(TENSION[c.mood]??0)*c.intensity;n++;}post.setMood(n?t/n:0);}
  function setState(role,state,{mood,intensity}={}){
@@ -130,7 +179,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  // 검사·도움말용: 캐릭터 머리가 화면의 어디에 있는지(-1~1)
  function screenOf(role){const h=headOf(role);if(!h)return null;h.project(camera);return {x:+h.x.toFixed(3),y:+h.y.toFixed(3)};}
  // 그리기 반복: 아무도 말하지 않으면 초당 30프레임, 프레임 시간 중앙값으로 화질을 조절합니다.
- const debug={fps:0,level,paused:false,visible:true,attention:null,draws:0};
+ const debug={fps:0,level,warmed:false,paused:false,visible:true,attention:null,draws:0};
  // 마우스(선생님의 손짓)를 따라 보기: 무대 위 좌표(-1~1)를 교사 자리 앞의 한 점으로 바꿉니다.
  let pointer=null;const pointerWorld=new T.Vector3(),drift=new T.Vector3(),sunPoint=new T.Vector3();
  // 그리기가 잇달아 실패하면(셰이더·드라이버 오류 등) 매 프레임 오류를 내며 멈추지 않고, 문맥을 잃었을 때처럼 그림 무대로 넘깁니다.
@@ -196,13 +245,14 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
 
  return {
   kind:'3d',canvas,debug,
-  setCast,setState,setMouth,setFocus,resize,
+  setCast,setState,setMouth,setFocus,resize,warm,
   pick,screenOf,
   setHover(role){hover=role&&cast.has(role)?role:null;},
   setPointer(x,y){pointer=x==null?null:{x:Math.max(-1,Math.min(1,x)),y:Math.max(-1,Math.min(1,y))};if(!pointer)debug.attention=null;},
   get frames(){return started;},
+  get held(){return hidden.length;},   // 검사용: 미리 그리느라 잠깐 가려 둔 물건 수(보일 때는 늘 0)
   pause(){paused=true;debug.paused=true;if(raf){cancelAnimationFrame(raf);raf=0;}},
-  resume(){paused=false;debug.paused=false;lastDraw=0;resize();if(!raf&&!lost&&!disposed)raf=requestAnimationFrame(frame);},
+  resume(){stopWarm();paused=false;debug.paused=false;lastDraw=0;resize();if(!raf&&!lost&&!disposed)raf=requestAnimationFrame(frame);},
   onLost(fn){lostFns.push(fn);},
   // 끊긴 문맥이 돌아오면 한 번 알립니다. 이 무대를 정리(dispose)한 뒤에도 기다리며, 돌려받은 옛 문맥은 쓰지 않으니 바로 놓아 줍니다.
   watchRestore(fn){
