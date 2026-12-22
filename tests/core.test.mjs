@@ -51,7 +51,7 @@ test('untrusted session and AI output do not admit wrong roles or invalid shapes
  assert.throws(()=>parseJSON('plain non-JSON'),AppError);
 });
 test('all provider adapters use fixed origins, correct auth, and parse their response format',async()=>{
- const fixtures={openai:{output:[{type:'reasoning',content:[]},{content:[{type:'output_text',text:'{"ok":true}'}]}]},anthropic:{content:[{type:'thinking',thinking:'hidden'},{type:'text',text:'```json\n{"ok":true}\n```'}]},gemini:{candidates:[{content:{parts:[{thought:true,text:'hidden'},{text:'{"ok":true}'}]}}]}};
+ const fixtures={upstage:{choices:[{message:{content:'{"ok":true}'},finish_reason:'stop'}]},openai:{output:[{type:'reasoning',content:[]},{content:[{type:'output_text',text:'{"ok":true}'}]}]},anthropic:{content:[{type:'thinking',thinking:'hidden'},{type:'text',text:'```json\n{"ok":true}\n```'}]},gemini:{candidates:[{content:{parts:[{thought:true,text:'hidden'},{text:'{"ok":true}'}]}}]}};
  for(const provider of Object.keys(defaults)){
   const r=requestFor(provider,'dummy-secret-test',defaults[provider],'SYSTEM','INPUT');
   assert.ok(r.url.startsWith('https://'));assert.ok(!r.url.includes('dummy-secret'));

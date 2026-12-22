@@ -15,17 +15,17 @@ import {e} from './views/ui.js';
 import {homeView,caseDialog} from './views/home.js';
 import {roomView,checksSection,notesPanel,suggestionsPanel} from './views/room.js';
 import {reviewView} from './views/review.js';
-import {appBar,historyView,helpView,settingsSheet} from './views/pages.js';
+import {appBar,historyView,helpView,settingsSheet,aiSection} from './views/pages.js';
 
 const sounds=createSounds();
 const $=s=>document.querySelector(s);
-const defaults={anthropic:'claude-sonnet-4-6',gemini:'gemini-3.8-flash',openai:'gpt-5.4-mini'};
-const providers={anthropic:'Claude',gemini:'Gemini',openai:'ChatGPT · OpenAI'};
+const defaults={upstage:'solar-pro4',anthropic:'claude-sonnet-4-6',gemini:'gemini-3.8-flash',openai:'gpt-5.4-mini'};
+const providers={upstage:'업스테이지',anthropic:'Claude',gemini:'Gemini',openai:'ChatGPT · OpenAI'};
 const storageKey='dasi.sessions.v1';
 // 기록은 저장할 때마다 새로 읽습니다(두 탭에서 열어도 서로의 기록을 지우지 않게).
 function readRecords(){try{const v=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(v)?v.filter(x=>x&&scenarios.some(c=>c.id===x.scenarioId)&&Array.isArray(x.messages)&&x.checks&&x.agreement).slice(0,20):[];}catch{return null;}}
 let saved=readRecords()||[];
-const state={view:'home',query:'',grade:'전체',category:'전체',difficulty:'전체',session:null,draft:'',page:0,busy:false,error:'',review:null,mode:'demo',provider:'anthropic',model:defaults.anthropic,apiKey:'',tts:false,textSize:'normal',notesTab:'checks',replay:null,replayState:'',replayText:''};
+const state={view:'home',query:'',grade:'전체',category:'전체',difficulty:'전체',session:null,draft:'',page:0,busy:false,error:'',review:null,mode:'demo',provider:'upstage',model:defaults.upstage,apiKey:'',builtin:false,tts:false,textSize:'normal',notesTab:'checks',replay:null,replayState:'',replayText:''};
 // 글자 크기(보통·크게·아주 크게): 고른 적이 있으면 그 값, 없으면 PC와 태블릿은 크게, 휴대전화는 보통(연습실의 말풍선은 그래도 20px 안팎).
 // 예전 설정(dasi.large-text: true/false)을 고른 적이 있으면 그 뜻을 이어받습니다.
 const TEXT_SIZES=['normal','large','xlarge'];
@@ -45,7 +45,9 @@ const isCompact=()=>NARROW.matches||state.session?.target==='all'&&LOW.matches;
 let shownCompact=false,composing=false;
 const options=()=>questionOptions(state.session,scenario());
 const inRoom=()=>state.view==='room'&&state.session&&!state.session.finished;
-const connected=()=>state.mode==='ai'&&!!state.apiKey;
+// 키를 넣었거나, 앱 서버에 기본 업스테이지 키가 있으면 AI를 쓸 수 있습니다.
+const aiReady=()=>!!state.apiKey||(state.builtin&&state.provider==='upstage');
+const connected=()=>state.mode==='ai'&&aiReady();
 
 function notify(text,{undo=''}={}){
  const t=$('#toast');t.replaceChildren();const span=document.createElement('span');span.textContent=text;t.append(span);
@@ -187,7 +189,7 @@ function sessionForAI(s){
 async function sendMessage(raw,method){
  const s=state.session,text=String(raw||'').trim();
  if(state.busy||recording||!inRoom()||!text)return;
- if(state.mode==='ai'&&!state.apiKey){openSettings();notify('AI 역할 대화에는 API 키가 필요해요. 키를 넣거나 시나리오 체험으로 바꿔 주세요.');$('#api-key')?.focus();return;}
+ if(state.mode==='ai'&&!aiReady()){openSettings();notify('AI 역할 대화에는 API 키가 필요해요. 키를 넣거나 시나리오 체험으로 바꿔 주세요.');$('#api-key')?.focus();return;}
  if(s.messages.length>154){state.error='이 연습의 대화 한도에 가까워졌어요. 마치기를 눌러 회고해 주세요.';render();return;}
  if(state.tts)primeVoice();sounds.play('send');state.error='';speechInfo='';
  const preStep=s.phase==='pre'?preStepFor(s):undefined;if(preStep)s.preSteps={...s.preSteps,[s.target]:preStep};
@@ -279,7 +281,20 @@ function syncDialog(){
 function labelDialog(d){const h=d.querySelector('h2');if(h){h.id='dialog-title';d.setAttribute('aria-labelledby','dialog-title');}}
 function showDialog(html,cls='',kind=''){const d=$('#modal');if(recording){stopSpeech();render();}d.className=cls;dialogKind=kind;d.innerHTML=html;labelDialog(d);if(!d.open)d.showModal();d.scrollTop=0;}
 function closeDialog(){const d=$('#modal');if(d.open)d.close();}
-function openSettings(){showDialog(settingsSheet(state,{providers,stagePref:readStagePreference(),soundsOn:sounds.enabled,version:VERSION}),'sheet');}
+function openSettings(){showDialog(settingsSheet(state,{providers,stagePref:readStagePreference(),soundsOn:sounds.enabled,version:VERSION}),'sheet');askBuiltin();}
+// 기본 키가 있는지는 설정을 처음 열 때 한 번만 묻습니다(있다·없다만 옵니다).
+let builtinAsked=false;
+async function askBuiltin(){
+ if(builtinAsked)return;builtinAsked=true;
+ try{const res=await fetch('api/status',{cache:'no-store'}),d=res.ok?await res.json():null;if(d?.builtin===true){state.builtin=true;refreshAI();render();}else if(!res.ok&&res.status!==404)builtinAsked=false;}
+ catch{builtinAsked=false;}
+}
+// AI 칸만 새로 그리고, 적던 글과 초점은 그대로 둡니다.
+function refreshAI(){
+ const old=$('#ai-set');if(!old)return;
+ const at=document.activeElement,focus=old.contains(at)?(at.id?'#'+at.id:at.name?`input[name="${at.name}"][value="${at.value}"]`:''):'';
+ old.outerHTML=aiSection(state,providers);if(focus)$('#ai-set '+focus)?.focus();
+}
 function setToggle(action,on){const b=$(`#modal [data-action="${action}"]`);if(b)b.setAttribute('aria-pressed',String(on));}
 
 // ── 회고: 장면 다시 보기(그 자리의 작은 무대), 인쇄 ───────────
@@ -339,14 +354,14 @@ const actions={
  'tts-toggle':()=>{state.tts=!state.tts;if(state.tts)primeVoice();else if('speechSynthesis'in window)speechSynthesis.cancel();setToggle('tts-toggle',state.tts);render();notify(state.tts?'답을 목소리로 들려 드려요.':'목소리를 껐어요. 자막으로 보여 드려요.');},
  'sound-toggle':()=>{sounds.setEnabled(!sounds.enabled);setToggle('sound-toggle',sounds.enabled);if(sounds.enabled)sounds.play('select');},
  'forget-key':()=>{state.apiKey='';const k=$('#api-key');if(k)k.value='';$('#connection-status').textContent='메모리의 API 키를 지웠어요.';render();},
- 'check-key':async b=>{const status=$('#connection-status'),apiKey=$('#api-key').value.trim();if(!apiKey){status.textContent='API 키를 먼저 넣어 주세요.';return;}keyChecking=true;b.disabled=true;status.textContent='짧은 요청으로 연결을 확인하는 중…';try{await api('check',{provider:state.provider,model:state.model,apiKey});status.textContent='연결을 확인했어요. 바로 쓸 수 있어요.';}catch(err){status.textContent=err.message;}finally{keyChecking=false;b.disabled=false;}},
+ 'check-key':async b=>{const status=$('#connection-status'),apiKey=$('#api-key').value.trim();if(!apiKey&&!aiReady()){status.textContent='API 키를 먼저 넣어 주세요.';return;}keyChecking=true;b.disabled=true;status.textContent='짧은 요청으로 연결을 확인하는 중…';try{await api('check',{provider:state.provider,model:state.model,apiKey});status.textContent='연결을 확인했어요. 바로 쓸 수 있어요.';}catch(err){status.textContent=err.message;}finally{keyChecking=false;b.disabled=false;}},
  outcome:b=>{state.session.outcome=b.dataset.value;persist();render();},
  again:()=>start(state.session.scenarioId,state.session.variant),
  unfinish:reopen,
  reopen,
  print:()=>{preparePrint();window.print();},
  export:()=>{const s=state.session,c=scenario(),blob=new Blob([exportText(s,c,state.review||s.savedReview||localReview(s,c))],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`다시대화-${s.scenarioId}-${new Date().toISOString().slice(0,10)}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
- 'ai-review':async()=>{if(state.mode!=='ai'||!state.apiKey){openSettings();notify('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
+ 'ai-review':async()=>{if(state.mode!=='ai'||!aiReady()){openSettings();notify('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
  replay:b=>playReplay(Number(b.dataset.index))
 };
 const ALWAYS=new Set(['close','sound-toggle','tts-toggle','settings','notes','note-tab','check-key','forget-key']);
@@ -376,7 +391,7 @@ document.addEventListener('change',event=>{
  if(t.dataset.check){const was=canAdvance(state.session);state.session.checks[t.dataset.check]=t.checked;persist();render();
   if(t.checked)bump($('#check-'+t.dataset.check)?.closest('.check'));if(!was&&canAdvance(state.session)){const b=$('#notes [data-action="advance"]');b?.scrollIntoView({block:'nearest'});glow(b);}return;}
  if(t.name==='mode'){state.mode=t.value;$('#modal .ai-fields')?.classList.toggle('muted',t.value!=='ai');render();return;}
- if(t.id==='provider'){state.provider=t.value;state.model=defaults[t.value];state.apiKey='';$('#model').value=state.model;$('#api-key').value='';$('#connection-status').textContent='';render();return;}
+ if(t.id==='provider'){state.provider=t.value;state.model=defaults[t.value];state.apiKey='';refreshAI();render();return;}
  if(t.name==='text-size'){state.textSize=TEXT_SIZES.includes(t.value)?t.value:'normal';try{localStorage.setItem('dasi.text-size',state.textSize);}catch{}render();return;}
  if(t.name==='stage-pref'){writeStagePreference(t.value);render();}
 });

@@ -235,21 +235,40 @@ try{
   await done('review',t);
  }
 
- // 6. 설정 판(바로 적용)과 AI: 세 제공사, 이어지는 제안, 오류 시 문장이 입력칸으로, 키는 저장하지 않음, AI 회고
+ // 6-1. 서버에 업스테이지 키가 있으면: 키 없이 바로 AI, 다른 서비스는 내 키가 필요, 키 값은 화면에 없음
+ if(want('ai')){const t=await open(),{page}=t,sent=[];
+  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;if(path.endsWith('/status'))return route.fulfill({json:{builtin:true,provider:'upstage'}});
+   const data=route.request().postDataJSON();sent.push({path,data});if(path.endsWith('/check'))return route.fulfill({json:{ok:true}});
+   return route.fulfill({json:{messages:[{speaker:'v',text:'가상 API 응답: 조금 더 이야기해 볼게요.',mood:'open'}],observation:'가상 응답',risk:'none',coaching:{strength:'질문을 건넸습니다.',nextQuestion:'필요한 도움은 무엇일까?'}}});});
+  await quick(page);await act(page,'settings').click();await page.locator('#ai-set',{hasText:'키 없이 바로'}).waitFor();
+  assert.equal(await page.locator('#provider').inputValue(),'upstage');assert.equal(await page.locator('#model').inputValue(),'solar-pro4');
+  assert.equal(await page.locator('#modal input[name="mode"][value="demo"]').isChecked(),true,'the scenario practice stays the starting mode');
+  await page.locator('#modal input[name="mode"][value="ai"]').check();assert.equal(await page.locator('#api-key').isVisible(),false,'the key field is folded away');
+  await page.locator('#modal [data-action="check-key"]').click();await page.locator('#connection-status',{hasText:'연결을 확인했어요'}).waitFor();assert.deepEqual([sent.at(-1).data.provider,sent.at(-1).data.apiKey],['upstage','']);
+  await page.locator('#provider').selectOption('gemini');await page.locator('#api-key').waitFor();await page.keyboard.press('Escape');await noDialog(page);
+  let n=await teacherCount(page);await page.locator('.sug .sug-say').first().click();await page.locator('#modal.sheet[open] #api-key').waitFor();assert.equal(await teacherCount(page),n,'other services still need a key');
+  await page.locator('#provider').selectOption('upstage');await page.locator('#ai-set summary').click();await page.locator('#api-key').fill('my-own-key-for-test');await page.keyboard.press('Escape');await noDialog(page);
+  await say(page,0);assert.equal(sent.at(-1).data.apiKey,'my-own-key-for-test');
+  await act(page,'settings').click();await page.locator('#modal [data-action="forget-key"]').click();await page.keyboard.press('Escape');await noDialog(page);
+  await say(page,0);assert.equal(sent.at(-1).data.apiKey,'');assert.equal(sent.at(-1).data.provider,'upstage');
+  await done('ai-builtin',t);
+ }
+
+ // 6. 설정 판(바로 적용)과 AI: 네 제공사, 이어지는 제안, 오류 시 문장이 입력칸으로, 키는 저장하지 않음, AI 회고
  if(want('ai')){const t=await open(),{page}=t;await quick(page);
   await act(page,'settings').click();await page.locator('#modal.sheet[open]').waitFor();
   for(const v of ['xlarge','normal','large']){await page.locator(`#modal input[name="text-size"][value="${v}"]`).check();assert.equal(await textSize(page),v,'text size changes at once');}
   await page.locator('#modal input[name="mode"][value="ai"]').check();await page.keyboard.press('Escape');
   const n=await teacherCount(page);await page.locator('.sug .sug-say').first().click();await page.locator('#modal.sheet[open] #api-key').waitFor();assert.equal(await teacherCount(page),n,'no key: nothing is sent');
   const requests=[];let fail=false;
-  await page.route('**/api/**',async route=>{const data=route.request().postDataJSON(),path=new URL(route.request().url()).pathname;requests.push({path,data});
+  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;if(path.endsWith('/status'))return route.fulfill({json:{builtin:false,provider:'upstage'}});const data=route.request().postDataJSON();requests.push({path,data});
    if(fail)return route.fulfill({status:502,json:{error:'Claude · HTTP 529: 서비스가 일시적으로 혼잡합니다. 입력한 문장은 유지됩니다.'}});
    if(path.endsWith('/check'))return route.fulfill({json:{ok:true}});
    if(path.endsWith('/review'))return route.fulfill({json:{title:'선택을 확인한 대화',summary:'가상 API 회고입니다.',strengths:['실제 질문을 돌아보기'],improvements:['지원 계획 점검'],nextPractice:'다시 듣기'}});
    assert.ok(!JSON.stringify(data.session).includes('nextQuestions')&&!Object.hasOwn(data.session,'coach'),'suggestions and coach notes are not sent back');
    return route.fulfill({json:{messages:[{speaker:data.session.target==='all'?'v':data.session.target,text:'가상 API 응답: 조금 더 이야기해 볼게요.',mood:'open'}],observation:'가상 응답',risk:'none',coaching:{strength:'질문을 건넸습니다.',nextQuestion:'필요한 도움은 무엇일까?'},teacherChoices:['말뜻 확인','마음 듣기','장면 살피기','도움 묻기'].map((label,i)=>({label,text:`AI 제안 ${i+1}: 조금 더 들려줄래?`}))}});
   });
-  for(const provider of ['anthropic','gemini','openai']){
+  for(const provider of ['upstage','anthropic','gemini','openai']){
    if(!(await page.locator('#modal.sheet[open]').count()))await act(page,'settings').click();
    await page.locator('#modal input[name="mode"][value="ai"]').check();await page.locator('#provider').selectOption(provider);await page.locator('#api-key').fill('dummy-key-for-browser-test');
    await page.locator('#modal [data-action="check-key"]').click();await page.locator('#connection-status',{hasText:'연결을 확인했어요'}).waitFor();

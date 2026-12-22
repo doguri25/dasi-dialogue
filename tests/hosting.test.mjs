@@ -4,6 +4,7 @@ import {Readable} from 'node:stream';
 import {readFile} from 'node:fs/promises';
 import {createAPIHandler,securityHeaders} from '../lib/http-api.mjs';
 import deployedHandler from '../api/[action].js';
+import {AppError} from '../lib/providers.mjs';
 import {newSession} from '../public/engine.js';
 import {scenarios} from '../public/scenarios.js';
 
@@ -41,4 +42,39 @@ test('deployment publishes only public assets and keeps the same security header
  const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
  assert.equal(config.outputDirectory,'public');assert.ok(config.functions['api/*.js'].maxDuration>60);
  assert.deepEqual(Object.fromEntries(config.headers[0].headers.map(({key,value})=>[key,value])),securityHeaders);
+});
+
+const free=(over={})=>request({provider:'upstage',model:'solar-pro4',apiKey:'',...over});
+test('a key kept on the server answers without a typed key, only for Upstage, and is never shown',async()=>{
+ const calls=[],secret='server-side-secret-value';
+ const handler=createAPIHandler(async data=>{calls.push(data);return {ok:true};},{serverKey:secret});
+ const status=await invoke(handler,request(undefined,{method:'GET',url:'/api/status'}));
+ assert.equal(status.status,200);assert.deepEqual(status.data,{builtin:true,provider:'upstage'});assert.equal(status.headers['Cache-Control'],'no-store');
+ const ok=await invoke(handler,free({model:'some-expensive-model'}));assert.equal(ok.status,200);
+ assert.equal(calls.at(-1).apiKey,secret);assert.equal(calls.at(-1).model,'solar-pro4','the built-in key always uses the default model');
+ assert.ok(!JSON.stringify([status.data,ok.data]).includes(secret));
+ await invoke(handler,free({apiKey:'my-own-typed-key',model:'solar-mini4'}));assert.equal(calls.at(-1).apiKey,'my-own-typed-key');assert.equal(calls.at(-1).model,'solar-mini4');
+ const before=calls.length;
+ for(const provider of ['anthropic','gemini','openai',undefined])assert.equal((await invoke(handler,free({provider}))).status,400,String(provider));
+ const {origin,...headers}=request().headers;assert.equal((await invoke(handler,{...free(),headers})).status,403,'the built-in key needs a request from this app');
+ assert.equal(calls.length,before);
+});
+test('without a server key the app still asks for a key',async()=>{
+ for(const serverKey of ['','   ',undefined]){
+  const handler=createAPIHandler(()=>assert.fail('must not call a provider'),{serverKey:serverKey||''});
+  assert.deepEqual((await invoke(handler,request(undefined,{method:'GET',url:'/api/status'}))).data,{builtin:false,provider:'upstage'});
+  const res=await invoke(handler,free());assert.equal(res.status,400);assert.match(res.data.error,/API 키/);
+ }
+});
+test('the built-in key is limited per address and explains itself when it cannot be used',async()=>{
+ let clock=0;const handler=createAPIHandler(async()=>({ok:true}),{serverKey:'server-side-secret-value',limit:3,now:()=>clock});
+ const from=(ip,over)=>{const r=free(over);r.headers={...r.headers,'x-real-ip':ip};return invoke(handler,r);};
+ for(let i=0;i<3;i++)assert.equal((await from('1.1.1.1')).status,200);
+ const over=await from('1.1.1.1');assert.equal(over.status,429);assert.match(over.data.error,/잠시 뒤|내 API 키/);
+ assert.equal((await from('2.2.2.2')).status,200);assert.equal((await from('1.1.1.1',{apiKey:'my-own-typed-key'})).status,200,'a typed key is not limited');
+ clock=61000;assert.equal((await from('1.1.1.1')).status,200);
+ for(const [status,quota] of [[401,false],[403,false],[429,true]]){
+  const broken=createAPIHandler(async()=>{throw Object.assign(new AppError(status,'업스테이지 · HTTP '+status),{quota});},{serverKey:'server-side-secret-value'});
+  const res=await invoke(broken,free());assert.equal(res.status,503);assert.match(res.data.error,/기본으로 연결된 AI/);assert.match(res.data.error,/시나리오 체험/);
+ }
 });

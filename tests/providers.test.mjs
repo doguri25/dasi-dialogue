@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {callAI,defaults} from '../lib/providers.mjs';
+import {callAI,defaults,requestFor} from '../lib/providers.mjs';
 const args=provider=>({provider,apiKey:'dummy-secret-test',model:defaults[provider],system:'SYSTEM',input:'INPUT'});
 const success=provider=>Response.json(provider==='anthropic'?{content:[{type:'text',text:'{"ok":true}'}]}:provider==='gemini'?{candidates:[{content:{parts:[{text:'{"ok":true}'}]}}]}:{output:[{content:[{type:'output_text',text:'{"ok":true}'}]}]});
 test('temporary provider failures retry once, respect Retry-After and retain one overall deadline',async()=>{
@@ -28,4 +28,16 @@ test('long Retry-After or exhausted time budget returns actionable error without
 test('truncated AI output is identified; network errors do not leak their raw message',async()=>{
  await assert.rejects(callAI(args('anthropic'),async()=>Response.json({stop_reason:'max_tokens',content:[{type:'text',text:'{"messages":'}]})),/출력 길이 한도/);
  await assert.rejects(callAI(args('openai'),async()=>{throw new Error('dummy-secret-test');}),err=>/네트워크/.test(err.message)&&!err.message.includes('dummy-secret'));
+});
+test('Upstage is the first and default service and speaks its chat format',async()=>{
+ assert.equal(Object.keys(defaults)[0],'upstage');assert.equal(defaults.upstage,'solar-pro4');
+ const r=requestFor('upstage','dummy-secret-test',defaults.upstage,'SYSTEM','INPUT');
+ assert.equal(r.url,'https://api.upstage.ai/v1/chat/completions');assert.equal(r.headers.Authorization,'Bearer dummy-secret-test');
+ assert.deepEqual(r.body.messages,[{role:'system',content:'SYSTEM'},{role:'user',content:'INPUT'}]);assert.deepEqual(r.body.response_format,{type:'json_object'});assert.ok(r.body.max_tokens>=2400);
+ const reply=(content,finish_reason='stop')=>async()=>Response.json({choices:[{message:{role:'assistant',content},finish_reason}]});
+ assert.deepEqual(await callAI(args('upstage'),reply('{"ok":true}')),{ok:true});
+ await assert.rejects(callAI(args('upstage'),reply('{"ok":','length')),/출력 길이 한도/);
+ for(const [status,code,pattern] of [[401,'invalid_api_key',/인증에 실패/],[401,'api_key_is_blocked',/잔액 또는 결제/],[429,'usage_limit_exceeded',/잔액 또는 결제/],[429,'too_many_requests',/요청 제한/]]){
+  let count=0;await assert.rejects(callAI(args('upstage'),async()=>{count++;return Response.json({error:{message:'raw dummy-secret-test',type:'x',param:'',code}},{status});},{wait:async()=>assert.fail('Do not retry')}),err=>{assert.match(err.message,pattern);assert.match(err.message,new RegExp(`업스테이지 · HTTP ${status}`));return !/dummy-secret|raw/.test(err.message);});assert.equal(count,1);
+ }
 });

@@ -187,21 +187,34 @@ Finder에서 `다시대화 실행.command`를 더블클릭해 서버를 시작�
 
 연습실은 어느 크기에서나 페이지 스크롤 없이 한 화면에 들어옵니다. 휴대전화 검증은 브라우저의 휴대전화 화면 크기로 진행했습니다. 로컬 실행 주소는 실행 중인 컴퓨터 안에서만 접속됩니다.
 
-## Claude · Gemini · ChatGPT(OpenAI) 연결
+## AI 연결 (기본: 업스테이지)
 
-1. 오른쪽 위 **AI 연결하기**(휴대전화는 반짝이 모양 버튼)를 엽니다.
-2. **AI 역할 대화**를 선택하고 서비스를 고릅니다.
+기본 AI는 **업스테이지**(`solar-pro4`)입니다. 앱 서버에 업스테이지 키를 한 번 넣어 두면 쓰는 사람은 키 없이 바로 AI 역할 대화를 할 수 있습니다.
+
+**서버에 기본 키 넣기 (운영자, 한 번만)**
+
+1. [업스테이지 콘솔](https://console.upstage.ai/api-keys)에서 키를 만듭니다.
+2. Vercel 프로젝트의 **Settings → Environment Variables**에서 이름 `UPSTAGE_API_KEY`, 값에 키를 넣고 Production에 저장합니다. 키를 저장소나 대화에 붙여 넣지 마세요.
+3. 다시 배포(Redeploy)하면 설정 화면에 "업스테이지 AI · 키 없이 바로"가 나옵니다. 내 컴퓨터에서는 `UPSTAGE_API_KEY` 환경 변수를 둔 채 `npm start`로 실행합니다.
+
+공개 주소에 기본 키를 두면 **누구든 그 키의 사용량을 씁니다.** 업스테이지 콘솔에서 월 사용 한도를 꼭 정해 두세요. 앱은 기본 키로는 `solar-pro4`만 부르고, 같은 인터넷 주소에서 1분에 60번까지만 받습니다. 이 횟수는 서버 한 대 안에서만 세는 간단한 제한이라 요금 한도를 대신하지 못합니다. 키 값은 화면·응답·기록에 나가지 않습니다.
+
+**내 키로 쓰기**
+
+1. **설정**을 엽니다.
+2. **AI 역할 대화**를 선택하고 서비스를 고릅니다. 기본 키가 있을 때 업스테이지를 내 키로 쓰려면 "내 키로 쓰기"를 펼칩니다.
 3. 본인 계정에서 발급한 **API 키**를 입력합니다. 웹 로그인 비밀번호를 넣는 칸이 아닙니다.
 4. 필요하면 계정에서 사용할 수 있는 모델명으로 바꿉니다.
-5. **연결 확인**을 누른 뒤 **설정 적용**을 누릅니다. 연결 확인도 짧은 API 요청을 보냅니다. 일시적인 서비스 오류에는 한 번 자동 재시도합니다.
+5. **연결 확인**을 누릅니다. 고른 것은 바로 적용됩니다. 연결 확인도 짧은 API 요청을 보냅니다. 일시적인 서비스 오류에는 한 번 자동 재시도합니다.
 
 | 서비스 | API 키 관리 | 기본 모델 |
 | --- | --- | --- |
+| 업스테이지 (기본) | [Upstage Console](https://console.upstage.ai/api-keys) | `solar-pro4` |
 | Claude | [Claude Console](https://console.anthropic.com/) | `claude-sonnet-4-6` |
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | `gemini-3.8-flash` |
 | ChatGPT · OpenAI | [OpenAI API Keys](https://platform.openai.com/api-keys) | `gpt-5.4-mini` |
 
-API 키는 현재 창의 메모리와 요청을 처리하는 앱 서버에서만 사용합니다. 파일·브라우저 저장소·기록 내려받기·서버 로그에는 저장하지 않습니다. 새로고침하거나 창을 닫으면 다시 입력해야 합니다. 서비스를 바꾸면 새 서비스의 키를 입력합니다. ChatGPT·Claude·Gemini 웹 구독과 API 이용은 별도입니다.
+직접 넣은 API 키는 현재 창의 메모리와 요청을 처리하는 앱 서버에서만 사용합니다. 파일·브라우저 저장소·기록 내려받기·서버 로그에는 저장하지 않습니다. 새로고침하거나 창을 닫으면 다시 입력해야 합니다. 서비스를 바꾸면 새 서비스의 키를 입력합니다. ChatGPT·Claude·Gemini 웹 구독과 API 이용은 별도입니다.
 
 API를 켜면 선택한 제공사로 가상 사례, 필요한 대화 문맥과 합의가 전송됩니다. **AI 심층 회고**는 전체 연습 대화를 전송합니다. 실제 학생의 실명이나 개인 사안을 입력할 필요는 없습니다. 키 없이 시작하는 **시나리오 체험**은 단어에 따른 준비된 응답이며 자유 대화 AI가 아닙니다. API 오류가 나면 입력 문장을 복구하고 오류를 보여 줍니다.
 
@@ -229,7 +242,7 @@ Node 기본 테스트는 시나리오 분기·단계 조건·개별면담 분리
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node tests/ui-browser.mjs
 ```
 
-`ui-browser.mjs`는 화면 전체를 검사합니다: 첫 화면(한 화면·3D 없음·검색·필터·사례 팝업), 연습실(한 화면·큰 말풍선·제안 4개 전체 글·누르면 보냄·되돌리기·고쳐 쓰기·Enter·숫자 키·학생별 분리와 초안·여러 PC 크기·노트 팝업), 단계 관문, 자동 저장·이어 하기·기록 삭제 되돌리기, 회고(세 칸·결과 칩·회고 자동 저장·장면 다시 보기·내려받기·인쇄), 설정과 세 제공사 AI 모의 응답·오류 시 문장 복구·키 비저장, 음성 입력 모의, 중단 조건, 큰 글자, 휴대전화 4가지 크기, 효과음·동작 줄이기. 배포 주소와 같은 보안 정책(CSP)으로 열어 콘솔 오류도 확인합니다. `UI_ONLY=room,phone`처럼 일부만 실행할 수 있습니다.
+`ui-browser.mjs`는 화면 전체를 검사합니다: 첫 화면(한 화면·3D 없음·검색·필터·사례 팝업), 연습실(한 화면·큰 말풍선·제안 4개 전체 글·누르면 보냄·되돌리기·고쳐 쓰기·Enter·숫자 키·학생별 분리와 초안·여러 PC 크기·노트 팝업), 단계 관문, 자동 저장·이어 하기·기록 삭제 되돌리기, 회고(세 칸·결과 칩·회고 자동 저장·장면 다시 보기·내려받기·인쇄), 설정과 네 제공사·기본 키 AI 모의 응답·오류 시 문장 복구·키 비저장, 음성 입력 모의, 중단 조건, 큰 글자, 휴대전화 4가지 크기, 효과음·동작 줄이기. 배포 주소와 같은 보안 정책(CSP)으로 열어 콘솔 오류도 확인합니다. `UI_ONLY=room,phone`처럼 일부만 실행할 수 있습니다.
 
 3D 대화 장면(캐릭터 7종×감정, 자막·말하기 순서·끼어들기, 그림 무대·문맥 손실, 긴 답, 화면 크기, 느린 기기, 연습실 흐름)은 `node tests/stage-browser.mjs`로 검사합니다. `STAGE_ONLY=director,room`처럼 일부만, `STAGE_QUICK=1`로 짧게 실행할 수 있습니다. Google Chrome이 없는 환경에서는 `PW_CHANNEL=chromium`으로 Playwright의 Chromium을 씁니다.
 
@@ -245,6 +258,6 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node tests/ui-browser.m
 
 운영 참고는 [2026 충남 신청서식](https://talkcne.or.kr/bbs/board.php?bo_table=notice&wr_id=102), [관계회복지원단 안내](https://talkcne.or.kr/bbs/board.php?bo_table=notice&wr_id=81), [보관된 2026 길라잡이](https://drive.google.com/file/d/1ONfMRtLMJSnKZW4F-Ff4NSQOqHpuvF6A/view)입니다. 실제 확인 범위와 읽지 못한 첨부파일은 [자료와 적용 범위](docs/SOURCES.md)에 정리했습니다. 사례·대사는 창작이며 공식 공인 대본이나 역량 인증이 아닙니다.
 
-연결 구현은 [Claude Messages](https://platform.claude.com/docs/en/api/messages/create), [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create), [Gemini generateContent](https://ai.google.dev/gemini-api/docs/text-generation), [SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) 문서를 참고했습니다. 기본 모델은 [Claude Sonnet 4.6](https://platform.claude.com/docs/en/models/sonnet-4-6/overview), [Gemini 모델](https://ai.google.dev/gemini-api/docs/latest-model?hl=en), [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) 문서에서 2026-10-10 확인했으며 설정에서 변경할 수 있습니다.
+연결 구현은 [Upstage Chat](https://console.upstage.ai/docs/capabilities/generate/structured-outputs), [Claude Messages](https://platform.claude.com/docs/en/api/messages/create), [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create), [Gemini generateContent](https://ai.google.dev/gemini-api/docs/text-generation), [SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) 문서를 참고했습니다. 기본 모델은 [Claude Sonnet 4.6](https://platform.claude.com/docs/en/models/sonnet-4-6/overview), [Gemini 모델](https://ai.google.dev/gemini-api/docs/latest-model?hl=en), [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) 문서에서 2026-10-10 확인했으며 설정에서 변경할 수 있습니다.
 
 오류 처리 참고: [Claude API errors](https://platform.claude.com/docs/en/api/errors), [Gemini API troubleshooting](https://ai.google.dev/gemini-api/docs/troubleshooting).

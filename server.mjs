@@ -6,8 +6,8 @@ import {callAI,AppError} from './lib/providers.mjs';
 import {createAPIHandler,setSecurityHeaders,sendError} from './lib/http-api.mjs';
 const root=path.resolve(fileURLToPath(new URL('./public/',import.meta.url)));
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2'};
-export function createApp(ai=callAI) {
- const api=createAPIHandler(ai,{protocol:'http'});
+export function createApp(ai=callAI,options={}) {
+ const api=createAPIHandler(ai,{protocol:'http',...options});
  return http.createServer(async(req,res)=>{
   setSecurityHeaders(res);
   try {

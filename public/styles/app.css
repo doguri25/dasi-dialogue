@@ -389,6 +389,11 @@ dialog.sheet{width:min(760px,calc(100vw - 32px));padding:24px 30px 30px}
 .radio-cards label:has(input:focus-visible),.check:has(input:focus-visible){outline:3px solid var(--accent-strong);outline-offset:2px}
 .ai-fields{display:grid;gap:14px}
 .ai-fields.muted{opacity:.62}
+.own-key summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;color:var(--accent-strong);list-style:none}
+.own-key summary::-webkit-details-marker{display:none}
+.own-key summary::before{content:'+';font-size:1.3em;line-height:1}
+.own-key[open] summary::before{content:'−'}
+.own-key>*+*{margin-top:14px}
 .ai-fields .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:68px;padding:12px 18px;border:2px solid var(--line);border-radius:16px;background:var(--surface);text-align:left}
 .toggle:hover{border-color:var(--line-2)}

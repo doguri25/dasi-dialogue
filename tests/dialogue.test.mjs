@@ -106,7 +106,9 @@ test('in the joint meeting, what someone learned comes after both have spoken',(
  assert.ok(!text(say(s,c,'다른 사람의 이야기를 듣고 새롭게 알게 된 점은 무엇이니?'),'a').includes(book.a.heard));
  const told=say(s,c,`${c.victim.name}부터 그 일이 어땠는지 이야기해 줄래?`);
  assert.ok(text(told,'v').includes(c.victim.opening));assert.ok(text(told,'a').includes(c.actor.opening));
- assert.equal(text(say(s,c,'다른 사람의 이야기를 듣고 새롭게 알게 된 점은 무엇이니?'),'a'),book.a.heard);
+ say(s,c,`${c.victim.name}, 그 일이 있었을 때 어떤 마음이 들었는지 말해 줄래?`);
+ const impact=say(s,c,`${c.victim.name}, 그 일이 네 일상에 어떤 영향을 주었는지 말해 줄래?`);
+ assert.equal(text(impact,'v'),book.v.change);assert.equal(text(impact,'a'),book.a.heard);
  assert.ok(text(say(s,c,'피해를 줄이고 회복을 돕기 위해 스스로 실천할 수 있는 행동은 무엇일까?'),'a').includes(book.a.do));
 });
 
@@ -274,8 +276,72 @@ test('an apology, a question about parents and a question about it happening aga
   assert.match(text(say(s,c,'선생님이 미안해.'),'v'),/괜찮/);assert.match(text(say(s,c,'부모님께는 말씀드렸니?'),'v'),/집/);
   assert.equal(text(say(s,c,'또 그런 일이 있었니?'),'v'),CASEBOOK[c.id].v.change);
   for(let i=0;i<4;i++)assert.doesNotMatch(text(say(s,c,'앞으로 어떻게 됐으면 좋겠어?'),'v'),/기억나는 건 그게 다/);
-  const p={...start(c),phase:'post',target:'v'};assert.match(text(say(p,c,'다시 그런 일이 있었니?'),'v'),/다시 그런 일은 없었어요/);
+  const p={...start(c),phase:'post',target:'v'};assert.match(text(say(p,c,'다시 그런 일이 있었니?'),'v'),c.id==='case-23'?/또 놀리긴 했는데/:/다시 그런 일은 없었어요/);
   const q={...start(c,'relapse'),phase:'post',target:'v'};assert.ok(text(say(q,c,'다시 그런 일이 있었니?'),'v').includes(CASEBOOK[c.id].v.still));
   const o=start(c);o.target='a';intro(o,c);assert.equal(text(say(o,c,`${c.victim.name}의 마음은 어땠을까?`),'a'),CASEBOOK[c.id].a.guess);
  }
+});
+
+// v1.5.0: 이야기 다시 점검
+const settle=(c,variant,phase,target)=>({...start(c,variant),phase,target,preSteps:{v:'story',a:'story',g:'story'}});
+test('in the joint meeting the actor reacts only to what was already said there',()=>{
+ for(const c of scenarios)for(const variant of ['cooperative','resistant','relapse'])for(const order of [['heard'],['resp'],['more'],['impact'],['need','heard','impact']]){
+  const book=CASEBOOK[c.id],s=settle(c,variant,'main','all');
+  const ask={story:'그 일이 어땠는지 이야기해 줄래?',heard:'서로의 이야기를 듣고 새롭게 알게 된 점은 무엇이니?',resp:'그 행동이 상대의 생활에 어떤 영향을 주었을까?',more:'더 하고 싶은 말이 있니?',impact:'그 일이 네 일상에 어떤 영향을 주었는지 말해 줄래?',need:'앞으로 무엇이 달라지면 좋겠니?'};
+  for(const k of ['story','story','story',...order,'impact','heard','more','more'])say(s,c,ask[k]);
+  const lines=s.messages.filter(m=>m.kind==='participant'),at=lines.findIndex(m=>m.speaker==='a'&&m.text.includes(book.a.heard));
+  if(at<0)continue;
+  const before=lines.slice(0,at).filter(m=>m.speaker==='v').map(m=>m.text).join(' ');
+  for(const k of ['feel','change'])assert.ok(before.includes(book.v[k]),`${c.id} ${variant} ${order}: reacts before v.${k}`);
+ }
+ // 권하는 순서대로 가면 상대의 진짜 반응이 반드시 나옵니다.
+ for(const c of scenarios){const s=settle(c,'cooperative','main','all');for(let i=0;i<6;i++)say(s,c,questionOptions(s,c)[0].text);assert.ok(s.messages.some(m=>m.speaker==='a'&&m.text.includes(CASEBOOK[c.id].a.heard)),c.id);}
+});
+test('a guardian does not sum up the joint meeting before the students have spoken',()=>{
+ const c=byId('case-01'),s=settle(c,'cooperative','main','g');
+ assert.doesNotMatch(text(say(s,c,'학생의 이야기를 듣고 더 이해하게 된 점은 무엇인가요?'),'g'),/알았어요|제대로 들은/);
+ s.target='all';say(s,c,'그 일이 어땠는지 이야기해 줄래?');s.target='g';assert.match(text(say(s,c,'학생의 이야기를 듣고 더 이해하게 된 점은 무엇인가요?'),'g'),/알았어요/);
+});
+test('follow-up lines fit each case',()=>{
+ for(const c of scenarios){const s=settle(c,'cooperative','post','v'),r=text(say(s,c,'지금도 안전하게 느끼니?'),'v');assert.doesNotMatch(r,/거리를 두고|떨어져서 지내/,c.id);if(c.id==='case-23')assert.doesNotMatch(r,/다시 그런 일은 없었어요/);}
+ assert.doesNotMatch(CASEBOOK['case-26'].v.accept,/같은 자리에 있으면/);assert.doesNotMatch(CASEBOOK['case-26'].g.ask,/없는 자리에서/);
+ const c=byId('case-15'),s=settle(c,'cooperative','pre','v');assert.doesNotMatch(text(say(s,c,'부모님께는 말씀드렸니?'),'v'),/조금만 말했/);
+});
+test('comfort is not read as blame, and everyday sentences get fitting answers',()=>{
+ const table={'언제부터 그랬어?':'story','상대는 어떤 기분이었을까?':'responsibility','그 친구는 어떤 마음이었을까?':'responsibility','솔직하게 말해 줘서 고마워.':'thanks','선생님은 네 편이야.':'safety','네 잘못이 아니야.':'safety','괜찮아?':'safety','억울한 점이 있니?':'feeling',
+  '사과하고 싶은 마음이 있니?':'repair','어떻게 하면 다시 이런 일이 없을까?':'repair','앞으로 어떻게 할 거야?':'plan','서로 하고 싶은 말이 있니?':'more','오늘은 여기까지 할까?':'more'};
+ for(const [q,want] of Object.entries(table))assert.equal(classify(q),want,q);
+ const c=byId('case-11');
+ for(const t of ['네 잘못이 아니야.','너는 잘못한 게 없어.','네 잘못이라고 생각하지 않아.']){const s=settle(c,'cooperative','pre','v'),r=say(s,c,t);assert.equal(r.risk,'none',t);assert.match(text(r,'v'),/마음이 좀 놓여요/,t);}
+ for(const [who,t] of [['v','네 잘못도 있어.'],['v','너도 잘못했잖아.'],['a','그건 네가 잘못한 거야.']]){const s=settle(c,'cooperative','pre',who);assert.equal(say(s,c,t).risk,'stop',t);}
+ const s=settle(c,'cooperative','pre','a');say(s,c,'무슨 일이 있었니?');assert.equal(text(say(s,c,'왜 그랬어?'),'a'),CASEBOOK[c.id].a.scene);
+});
+test('after a refusal the same question is not offered again and the closing stays a closing',()=>{
+ for(const c of scenarios)for(const variant of ['unsafe','cooperative','resistant'])for(const target of ['v','a','g']){
+  const s={...start(c,variant),target};
+  for(let i=0;i<8;i++){
+   const q=questionOptions(s,c)[0].text;say(s,c,q);
+   const offered=questionOptions(s,c).slice(0,4).map(o=>o.text),said=s.messages.filter(m=>m.kind==='teacher').map(m=>m.text);
+   assert.equal(offered.length,4);for(const o of offered)assert.ok(!said.some(t=>t===o||t.endsWith(' '+o)||o.endsWith(' '+t)),`${c.id} ${variant} ${target}: offers again "${o}"`);
+  }
+  if(variant!=='unsafe'||target==='g')continue;
+  const u={...start(c,'unsafe'),target};intro(u,c);say(u,c,'말하고 싶다면, 어떤 일이 불편했는지 들려줄래?');
+  assert.ok(u.messages.at(-1).text.includes(CASEBOOK[c.id][target].scene),c.id);
+  assert.match(text(say(u,c,'오늘 이야기해 줘서 고마워. 마치기 전에 더 하고 싶은 말이 있니?'),target),/여기까지|더 할 말은 없어요/);
+ }
+});
+test('opening up, saying goodbye and quoting sound natural',()=>{
+ for(const c of scenarios)for(const target of ['v','a']){
+  const s={...start(c,'resistant'),target};
+  for(let i=0;i<9;i++)say(s,c,questionOptions(s,c)[0].text);
+  const said=s.messages.map(m=>m.text).join('\n');
+  assert.doesNotMatch(said,/(사실은요|솔직히 말하면), 네,/,`${c.id} ${target}`);
+  assert.doesNotMatch(said,/“(사실은요|솔직히 말하면|네, 해 볼게요)/,`${c.id} ${target}`);
+  assert.ok(said.includes(CASEBOOK[c.id][target].scene),`${c.id} ${target}: the scene is told after waiting`);
+ }
+ const c=byId('case-19'),s={...start(c,'unsafe'),target:'v'};intro(s,c);say(s,c,'말하고 싶다면, 어떤 일이 불편했는지 들려줄래?');say(s,c,'마치기 전에 더 하고 싶은 말이 있니?');
+ assert.ok(!questionOptions(s,c).some(o=>/여기까지 해도/.test(o.text)),'no second goodbye is suggested');
+ assert.doesNotMatch(text(say(s,c,'마지막으로 하고 싶은 말이 있니?'),'v'),/그 장면이 제일 많이 떠올라요/);
+ const m=settle(c,'cooperative','main','all');say(m,c,'그 일이 어땠는지 이야기해 줄래?');
+ assert.notEqual(text(say(m,c,'그 행동이 상대의 생활에 어떤 영향을 주었을까?'),'a'),CASEBOOK[c.id].a.do,'asked about the effect, not about a promise');
 });

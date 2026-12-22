@@ -16,6 +16,7 @@ for(const path of ['/api/check','/api/reply','/api/review']){
 }
 await check('/api/check',403,post({},'https://other.example'));
 await check('/api/check',405);
+const status=await (await check('/api/status',200)).json();assert.deepEqual(Object.keys(status).sort(),['builtin','provider']);assert.equal(typeof status.builtin,'boolean');
 const invalid=await check('/api/check',400,post({provider:'not-a-service',apiKey:'dummy-test-only',model:'test'}));assert.match(await invalid.text(),/지원하지 않는/);
 await check('/api/check',400,{...post({}),body:'{invalid json'});
 await check('/api/check',413,post({apiKey:'dummy-test-only',padding:'가'.repeat(100000)}));
