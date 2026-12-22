@@ -523,6 +523,13 @@ blockquote{margin:0;font-size:var(--t-l);line-height:1.55;color:var(--ink);font-
 @media (max-width:1240px){.tool em{display:none}}
 @media (max-width:1180px){.room-bar .wide-only,.stage-tools .wide-only{display:none}.tool{padding:0 14px}}
 
+/* 좁은 PC·태블릿 가로: 본·사후모임의 얼굴 단추 넷이 노트 단추 넷과 겹치지 않게, 고르지 않은 사람은 얼굴만 보입니다(이름은 읽어 주기에 남김). */
+@media (min-width:900px) and (max-width:1130px){
+ .phase-main .face:not(.on),.phase-post .face:not(.on){padding:0 5px;gap:0}
+ .phase-main .face:not(.on) span:not(.avatar),.phase-post .face:not(.on) span:not(.avatar){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+@media (min-width:900px) and (max-width:1000px){.tool .icon{display:none}}
+
 /* 가로 899까지(태블릿 세로): 무대 → 방금 나눈 말 → 질문 카드. 노트는 머리줄 단추로 */
 @media (max-width:899px){
  .room{grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"bar" "scene" "talk" "composer"}
@@ -723,11 +730,13 @@ blockquote{margin:0;font-size:var(--t-l);line-height:1.55;color:var(--ink);font-
  .frame{min-height:0}
  .room{grid-template:auto minmax(0,1.2fr) minmax(0,1fr)/minmax(0,1fr) minmax(0,1.05fr);grid-template-areas:"bar bar" "scene composer" "talk composer"}
  .room-bar{min-height:50px}
- .room-title p,.stage-tools,.room-tools,.room-settings{display:none}
+ .room-title p,.stage-tools,.room-tools{display:none}
+ .room-settings{display:inline-flex}
  .notes-toggle{display:inline-flex}
  .stage-area{height:auto;min-height:0}
  .faces{top:8px;left:8px;flex-direction:row;gap:6px;max-width:none}
- .face{min-height:44px;padding:0;gap:0}.face .avatar{width:44px;height:44px}.face span:not(.avatar){display:none}.face.on{padding:0 13px 0 0;gap:7px}.face.on span{display:inline}
+ .face{min-height:44px;padding:0;gap:0}.face .avatar{width:44px;height:44px}.face.on{padding:0 13px 0 0;gap:7px}
+ .face:not(.on) span:not(.avatar){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  .talk{grid-area:talk;width:auto;justify-self:stretch;justify-content:flex-start;padding:0 8px 6px;margin-top:-10px}
  .room.to-all .stage-area,.room:has(.next-step) .stage-area{height:auto}
  .msg.participant>.avatar{display:none}

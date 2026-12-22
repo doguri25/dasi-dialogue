@@ -220,3 +220,26 @@ test('a reassurance that nobody will be forced to apologise is not pressure',()=
  assert.equal(classify('억지로 화해하게 하지 않아. 괜찮다면 궁금한 것부터 말해 줄래?'),'about');
  assert.equal(classify('싫어도 사과해.'),'pressure');assert.equal(classify('억지로라도 사과해야 해.'),'pressure');
 });
+
+// v1.4.1: 사례와 상관없이 쓰는 문장이 그 사례의 이야기와 어긋나지 않게 합니다.
+test('shared lines do not claim things that only some cases contain',()=>{
+ const all=[];
+ for(const c of scenarios)for(const variant of ['cooperative','resistant','relapse'])for(const phase of ['pre','main','post'])for(const target of ['v','a']){
+  const s={...start(c,variant),phase,target,preSteps:{v:'story',a:'story',g:'story'}};
+  const asks=['무슨 일이 있었니?','약속은 지켜졌니?','약속을 지키기 어렵거나 아직 힘든 점은 무엇이니?','그 뒤로 일상에서 달라진 점이 있니?','지금도 안전하게 느끼니?','지금 선생님이 도와주었으면 하는 것이 있니?','약속은 실제로 지켜졌니?','누가 언제 확인하면 좋을까?'];
+  for(const q of asks)all.push([c.id,variant,phase,text(say(s,c,q),target)]);
+ }
+ for(const [id,variant,phase,line] of all)assert.doesNotMatch(line,/한 번이 아니라 두 번|그 시간이 다시|그 시간만 오면|분위기에 휩쓸려|저도 모르게 또 하게 돼요|혼자 참는 게|저를 멈춰 줄|다른 애들도 다 그랬는데|또 장난이었다고|그냥 장난이었어요|먼저 그 일이 멈췄/,`${id} ${variant} ${phase}: ${line}`);
+});
+test('case 30 remembers the joint meeting when it reaches the follow-up',()=>{
+ const v=CASEBOOK['case-30'].v;
+ assert.doesNotMatch(v.after,/만나지는 않았/);assert.doesNotMatch(v.still,/따로 약속을 확인했는데도/);assert.match(v.accept,/다시 만나지 않고/);
+});
+test('the application does not report a broken promise before any promise was made',async()=>{
+ const {applicationFor}=await import('../public/application.js');
+ for(const c of scenarios)assert.doesNotMatch(applicationFor(c,'relapse').prior,/미이행이 보고/,c.id);
+});
+test('an apology that is not demanded is not read as pressure',()=>{
+ for(const t of ['무조건 사과할 필요는 없어.','억지로 사과할 필요가 없어.','상대가 사과해 줬으면 좋겠니?'])assert.notEqual(classify(t),'pressure',t);
+ for(const t of ['무조건 사과해.','억지로라도 사과해.','사과해 줘.'])assert.equal(classify(t),'pressure',t);
+});

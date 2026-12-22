@@ -51,6 +51,8 @@ async function startCase(page,id,variant='cooperative'){await page.locator(`.cas
 async function openNotes(page,tab='checks'){const direct=page.locator(`.room-tools [data-tab="${tab}"]:visible`);if(await direct.count())await direct.click();else{await act(page,'notes').click();await page.locator('#modal.notes-dialog[open]').waitFor();if(tab!=='checks')await page.locator('#tab-'+tab).click();}await page.locator(`#notes.notes-${tab}`).waitFor();}
 async function closeDialog(page){await page.locator('#modal [data-action="close"]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]'));}
 const undo=page=>page.locator('#transcript [data-action="undo"]');
+// 화면 크기를 바꾸고, 앱이 배치를 다시 맞출 때까지 기다립니다.
+const resize=async(page,width,height)=>{await page.setViewportSize({width,height});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r)))));};
 const textSize=page=>page.evaluate(()=>document.documentElement.dataset.textSize);
 // 방금 들은 말이 칸 안에 온전히 보이는지(길면 첫 줄부터)
 const replyShown=page=>page.waitForFunction(()=>{const t=document.querySelector('#transcript'),r=[...t.querySelectorAll('.msg.participant:not(.old)')].at(-1)?.getBoundingClientRect(),b=t.getBoundingClientRect();return r&&r.top>=b.top-2&&(r.bottom<=b.bottom+2||r.height>b.height-30);});
@@ -147,14 +149,14 @@ try{
   await shot(page,'.test-artifacts/v14-notes-popup.png');
   await page.keyboard.press('Escape');await noDialog(page);assert.equal(await page.evaluate(()=>document.activeElement?.dataset?.action),'notes','focus goes back to a notes button');
   for(const [w,h] of [[1280,720],[1366,768],[1920,1080]]){
-   await page.setViewportSize({width:w,height:h});assert.ok(await fitsScreen(page),`room fits ${w}x${h}`);
+   await resize(page,w,h);assert.ok(await fitsScreen(page),`room fits ${w}x${h}`);
    const tr=await page.locator('#transcript').boundingBox(),st=await page.locator('#stage-slot').boundingBox();
    assert.ok(tr.height>=110,`transcript keeps room at ${w}x${h}: ${tr.height}`);assert.ok(st.height>=140,`stage keeps room at ${w}x${h}: ${st.height}`);
    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.sug-text')].every(el=>el.scrollHeight<=el.clientHeight+1)),`suggestions not cut at ${w}x${h}`);
   }
-  await page.setViewportSize({width:1280,height:720});await shot(page,'.test-artifacts/v1-room-1280.png');
+  await resize(page,1280,720);await shot(page,'.test-artifacts/v1-room-1280.png');
   // 태블릿 세로: 무대 → 말 → 카드 2×2, 노트는 머리줄 단추 하나
-  await page.setViewportSize({width:820,height:1180});assert.ok(await fitsScreen(page));
+  await resize(page,820,1180);assert.ok(await fitsScreen(page));
   assert.equal(await page.locator('.room-tools').isVisible(),false);await openNotes(page);await page.locator('#notes input[data-check="v"]').waitFor({state:'visible'});
   await shot(page,'.test-artifacts/v1-room-tablet-notes.png');
   await page.keyboard.press('Escape');await noDialog(page);
@@ -302,8 +304,8 @@ try{
   for(const view of ['home','room','review']){
    if(view==='room'){await quick(page);await say(page,0);}
    if(view==='review'){await act(page,'finish').click();await page.locator('.review').waitFor();}
-   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:900});assert.ok(await noSideScroll(page),`large text ${view} ${width}`);}
-   await page.setViewportSize({width:1440,height:900});
+   for(const width of [320,390,768,1024,1440]){await resize(page,width,900);assert.ok(await noSideScroll(page),`large text ${view} ${width}`);}
+   await resize(page,1440,900);
   }
   await page.reload();await page.locator('.appbar').waitFor();assert.equal(await textSize(page),'xlarge','text size is remembered');
   await pick('normal');
@@ -349,8 +351,22 @@ try{
   await say(page,0);
   const ids=(await stored(page)).map(x=>x.scenarioId);assert.ok(ids.includes(scenarios[4].id)&&ids.includes(scenarios[2].id),'both tabs keep their records '+ids);await other.close();
   // 좁은 태블릿의 머리줄 제목, 휴대전화 가로
-  await page.setViewportSize({width:768,height:1024});assert.ok((await page.locator('.room-title h1').boundingBox()).width>=120,'the title stays readable at 768');
-  for(const [w,h] of [[844,390],[740,360],[932,430]]){await page.setViewportSize({width:w,height:h});assert.ok(await fitsScreen(page),`phone landscape ${w}x${h} fits`);const sb=await page.locator('#send').boundingBox(),tb=await page.locator('#transcript').boundingBox();assert.ok(sb.y+sb.height<=h&&tb.height>=90,`landscape ${w}x${h}: send ${sb.y+sb.height}, transcript ${tb.height}`);}
+  await resize(page,768,1024);assert.ok((await page.locator('.room-title h1').boundingBox()).width>=120,'the title stays readable at 768');
+  for(const [w,h] of [[844,390],[740,360],[932,430]]){await resize(page,w,h);assert.ok(await fitsScreen(page),`phone landscape ${w}x${h} fits`);const sb=await page.locator('#send').boundingBox(),tb=await page.locator('#transcript').boundingBox();assert.ok(sb.y+sb.height<=h&&tb.height>=90,`landscape ${w}x${h}: send ${sb.y+sb.height}, transcript ${tb.height}`);assert.equal(await page.locator('.room-bar [data-action="settings"]:visible').count(),1,`settings can be opened at ${w}x${h}`);}
+  // 태블릿을 돌리면 다음 동작을 기다리지 않고 배치가 바뀜
+  await resize(page,820,1180);await page.waitForFunction(()=>document.querySelector('#transcript').classList.contains('compact'));
+  await resize(page,1280,900);await page.waitForFunction(()=>!document.querySelector('#transcript').classList.contains('compact'),null,{timeout:3000});
+  // 본모임의 얼굴 단추 넷과 노트 단추 넷은 좁은 PC·태블릿 가로에서도 겹치지 않고, 이름은 읽어 주기에 남음
+  await openNotes(page);for(const k of ['v','a','g','safe'])await page.locator(`#notes [data-check="${k}"]`).check();await page.locator('#notes [data-action="advance"]').click();await noDialog(page);
+  for(const size of ['large','xlarge'])for(const [w,h] of [[900,700],[960,600],[1000,768],[1024,768],[1100,800],[1131,800],[1180,820],[1181,820],[1280,800]]){
+   await page.evaluate(v=>{document.documentElement.dataset.textSize=v;},size);await resize(page,w,h);
+   const r=await page.evaluate(()=>({faces:Math.max(...[...document.querySelectorAll('.face')].map(e=>e.getBoundingClientRect().right)),tools:Math.min(...[...document.querySelectorAll('.tool')].map(e=>e.getBoundingClientRect().left))}));
+   assert.ok(r.faces<=r.tools-4,`faces and note buttons are apart at ${w}x${h} ${size} ${JSON.stringify(r)}`);
+  }
+  await resize(page,844,390);
+  const off=await page.evaluate(()=>{const c=document.querySelector('.face.on .avatar').getBoundingClientRect(),i=document.querySelector('.face.on .avatar svg').getBoundingClientRect();return Math.hypot((c.left+c.right-i.left-i.right)/2,(c.top+c.bottom-i.top-i.bottom)/2)+Math.abs(c.width-44);});
+  assert.ok(off<2,'the picture of the "everyone" button is centred on a phone held sideways '+off);
+  assert.equal(await page.getByRole('radio',{name:/보호자/}).count(),1,'the guardian button keeps its name');
   await done('fixes',t);
  }
 

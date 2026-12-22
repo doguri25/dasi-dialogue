@@ -39,6 +39,10 @@ let abortController=null,keyChecking=false,stage=null;
 const scenario=()=>scenarios.find(c=>c.id===state.session?.scenarioId);
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isPhone=()=>matchMedia('(max-width: 719px)').matches;
+// 좁거나 낮은 화면에서는 답이 오면 내 말을 접습니다(두 사람이 답하는 자리에서는 조금 더 일찍).
+const NARROW=matchMedia('(max-width: 899px), (max-height: 540px)'),LOW=matchMedia('(max-height: 800px)');
+const isCompact=()=>NARROW.matches||state.session?.target==='all'&&LOW.matches;
+let shownCompact=false,composing=false;
 const options=()=>questionOptions(state.session,scenario());
 const inRoom=()=>state.view==='room'&&state.session&&!state.session.finished;
 const connected=()=>state.mode==='ai'&&!!state.apiKey;
@@ -64,7 +68,7 @@ function render(){
  root.dataset.view=inRoom()?'room':state.view==='room'&&s?'review':state.view;
  const key=[root.dataset.view,s?.id,s?.phase,s?.target].join(':');
  let html;
- if(inRoom()){const c=scenario();html=roomView(s,c,state,{options:options(),recording,interim,speechInfo,threeD:(stage?.mode||stageMode())==='3d',saveState,connected:connected(),compact:matchMedia('(max-width: 899px), (max-height: 540px)').matches||s.target==='all'&&matchMedia('(max-height: 800px)').matches,tip:!tipSeen&&!s.messages.some(m=>m.kind==='teacher')});}
+ if(inRoom()){const c=scenario();html=roomView(s,c,state,{options:options(),recording,interim,speechInfo,threeD:(stage?.mode||stageMode())==='3d',saveState,connected:connected(),compact:shownCompact=isCompact(),tip:!tipSeen&&!s.messages.some(m=>m.kind==='teacher')});}
  else{
   const bar=appBar(state.view==='room'?'':state.view,{records:saved.length,connected:connected()});
   if(state.view==='room'&&s){const c=scenario();html=bar+reviewView(s,c,state,{replayScene:state.replay?sceneAt(s,state.replay.index):null});}
@@ -410,6 +414,11 @@ let backdropPress=false;
 $('#modal').addEventListener('pointerdown',event=>{backdropPress=outsideDialog(event);});
 $('#modal').addEventListener('click',event=>{if(backdropPress&&event.detail<2&&outsideDialog(event))closeDialog();backdropPress=false;}); // 카드를 두 번 눌러 연 경우 둘째 누름으로 닫히지 않게
 matchMedia('(max-width: 719px)').addEventListener('change',()=>{if(inRoom())render();});
+// 태블릿을 돌리거나 창 크기를 바꾸면 바로 배치를 맞춥니다. 한글을 조합하는 중이면 글자가 깨지지 않게 조합이 끝난 뒤에 합니다.
+const refit=()=>{if(!composing&&inRoom()&&isCompact()!==shownCompact)render();};
+for(const q of [NARROW,LOW])q.addEventListener('change',refit);
+document.addEventListener('compositionstart',()=>{composing=true;});
+document.addEventListener('compositionend',()=>{composing=false;setTimeout(refit);});
 addEventListener('storage',event=>{if(event.key!==storageKey)return;const fresh=readRecords();if(!fresh)return;saved=fresh;if(['home','history'].includes(state.view))render();});
 addEventListener('pagehide',()=>{persist();sounds.stop();stopSpeech();state.apiKey='';abortController?.abort();});
 render();
