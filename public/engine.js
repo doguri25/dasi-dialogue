@@ -1,5 +1,5 @@
 import {roleName,phases,variants} from './scenarios.js';
-import {newApplication,applicationRecord} from './application.js';
+import {newApplication,applicationRecord,readableTime} from './application.js';
 
 import {classify} from './dialogue.js';
 
@@ -44,5 +44,5 @@ function retriesText(s,c){
 export function exportText(s,c,review=s.savedReview||localReview(s,c)) {
  const evidence=review.evidence||localReview(s,c).evidence;
  const labels={action:'합의·미합의 내용',owner:'누가',when:'언제부터',support:'어른의 지원',review:'점검 계획'};
- return `# 다시, 대화 연습 기록\n\n사례: ${c.title}\n조건: ${variants[s.variant].label}\n시작: ${s.startedAt}\n결과: ${s.outcome||'진행 중'}\n\n`+`## 신청서 열람 (가상 자료)\n${applicationRecord(s)}\n\n`+s.messages.map(m=>`[${phases[m.phase]}] ${m.kind==='teacher'?'진행자':m.kind==='system'?'안내':roleName(c,m.speaker)}: ${m.text}`).join('\n\n')+`\n\n## 합의 또는 미합의 내용\n${Object.entries(s.agreement).map(([k,v])=>`${labels[k]}: ${v}`).join('\n')}\n\n## 나의 회고\n${s.reflection||''}\n\n## ${review.evidence?'체험 회고':'AI 심층 회고'}\n${review.title}\n\n${review.summary}\n\n### 이어갈 점\n${review.strengths.map(x=>'- '+x).join('\n')}\n\n### 다시 살펴볼 점\n${review.improvements.map(x=>'- '+x).join('\n')}\n\n### 다음 연습\n${review.nextPractice}\n\n\n## 대화에서 찾아본 장면\n단어를 바탕으로 찾은 참고 장면입니다. 실제 맥락을 함께 읽어 주세요.\n${evidence.filter(x=>x.quote).map(x=>`\n${x.name} (${phases[x.phase]}): ${x.quote}`).join('')||''}\n`+retriesText(s,c);
+ return `# 다시, 대화 연습 기록\n\n사례: ${c.title}\n조건: ${variants[s.variant].label}\n시작: ${readableTime(s.startedAt)}\n결과: ${s.outcome||'진행 중'}\n\n`+`## 신청서 열람 (가상 자료)\n${applicationRecord(s)}\n\n`+s.messages.map(m=>`[${phases[m.phase]}] ${m.kind==='teacher'?'진행자':m.kind==='system'?'안내':roleName(c,m.speaker)}: ${m.text}`).join('\n\n')+`\n\n## 합의 또는 미합의 내용\n${Object.entries(s.agreement).map(([k,v])=>`${labels[k]}: ${v}`).join('\n')}\n\n## 나의 회고\n${s.reflection||''}\n\n## ${review.evidence?'체험 회고':'AI 심층 회고'}\n${review.title}\n\n${review.summary}\n\n### 이어갈 점\n${review.strengths.map(x=>'- '+x).join('\n')}\n\n### 다시 살펴볼 점\n${review.improvements.map(x=>'- '+x).join('\n')}\n\n### 다음 연습\n${review.nextPractice}\n\n\n## 대화에서 찾아본 장면\n단어를 바탕으로 찾은 참고 장면입니다. 실제 맥락을 함께 읽어 주세요.\n${evidence.filter(x=>x.quote).map(x=>`\n${x.name} (${phases[x.phase]}): ${x.quote}`).join('')||''}\n`+retriesText(s,c);
 }

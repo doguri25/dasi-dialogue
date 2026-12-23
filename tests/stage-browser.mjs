@@ -98,6 +98,46 @@ try{
  }
  if(run('director'))results.push('director: captions, skip, interrupt, order, 2D, context loss');
 
+ // 무대 바꾸기: 가짜 3D로 늦은 준비·실패·끊김을 차례대로 만들어 봅니다.
+ if(run('switch')){
+  const page=await browser.newPage({viewport:{width:1000,height:700},locale:'ko-KR'});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{try{localStorage.setItem('dasi.stage','off');}catch{}});await page.goto(base);await page.locator('.case').first().waitFor();
+  const out=await page.evaluate(async()=>{
+   const {createDirector}=await import('./stage/director.js');const tick=(ms=0)=>new Promise(r=>setTimeout(r,ms));
+   const make=(opts={})=>{
+    const log=[],notices=[],modes=[],levels=[],lost=[],back=[];let fail=opts.fail||0;
+    const fake=(kind,extra={})=>new Proxy({kind,then:undefined,canvas:null,frames:false,debug:{level:0},...extra},{get(t,k){return k in t?t[k]:(...a)=>{log.push([k,...a]);};}});
+    const d=createDirector({mode:opts.mode||'3d',load3D:async()=>{await tick(opts.delay||0);if(fail-->0)throw new Error('network');return async(_,o)=>{levels.push(o.bestLevel||0);const gone=opts.deadOnce&&levels.length===1;return fake('3d',{canvas:{getContext:()=>({isContextLost:()=>!!gone})},onLost:fn=>lost.push(fn),watchRestore:fn=>{back.push(fn);return ()=>{};}});};},createFlat:()=>fake('2d'),onNotice:t=>notices.push(t),onMode:k=>modes.push(k)});
+    const slot=document.createElement('div');document.body.append(slot);return {d,slot,log,notices,modes,levels,lost,back,mode:()=>d.element.dataset.stageMode};
+   };
+   const r={};
+   {const t=make({fail:1});await tick(20);r.failedQuietly=[t.mode(),t.notices.length];t.d.attach(t.slot);await tick(20);r.retried=[t.mode(),t.notices.length];}
+   {const t=make({fail:9});await tick(20);t.d.attach(t.slot);await tick(20);r.stillFails=[t.mode(),t.notices.length];}
+   {const t=make({mode:'2d',delay:60});await tick(10);t.d.setMode('3d');await tick(10);t.d.setMode('2d');await tick(120);r.offWhileLoading=t.mode();r.names=t.modes.at(-1);}
+   {const t=make({fail:9});await tick(20);t.d.setMode('2d');t.d.attach(t.slot);await tick(20);r.choseOff=t.notices.length;}
+   {const t=make({deadOnce:true});await tick(20);r.deadContext=t.mode();t.d.attach(t.slot);await tick(20);r.deadRetried=t.mode();}
+   {const t=make();await tick(20);for(let i=0;i<3;i++){t.lost.at(-1)('context');await tick(20);t.back.at(-1)();await tick(20);}r.hiddenLosses=[t.mode(),t.levels.at(-1),t.notices.length];
+    t.d.attach(t.slot);t.lost.at(-1)('context');await tick(20);t.back.at(-1)();await tick(20);r.shownLoss=[t.mode(),t.levels.at(-1),t.notices.length];
+    t.d.detach();t.lost.at(-1)('context');await tick(20);t.back.at(-1)();await tick(20);r.afterLeaving=t.notices.length;}
+   {const t=make();await tick(20);t.d.attach(t.slot);t.log.length=0;t.d.interrupt();r.unzoom=t.log.some(x=>x[0]==='setFocus'&&x[1]===null);}
+   return r;
+  });
+  assert.deepEqual(out.failedQuietly,['2d',0]);assert.deepEqual(out.retried,['3d',0],'one failed load is tried again in the room');
+  assert.deepEqual(out.stillFails,['2d',1],'a load that keeps failing is announced once');
+  assert.equal(out.offWhileLoading,'2d','turning 3D off while it loads wins');assert.equal(out.names,'2d','the button can follow the real stage');
+  assert.equal(out.choseOff,0,'no message for someone who chose pictures');
+  assert.equal(out.deadContext,'2d','a context lost during building is noticed');assert.equal(out.deadRetried,'3d');
+  assert.deepEqual(out.hiddenLosses,['3d',0,0],'losses on the first screen keep the quality and stay silent');
+  assert.deepEqual(out.shownLoss,['3d',1,2]);assert.equal(out.afterLeaving,2,'nothing is announced after leaving the room');
+  assert.equal(out.unzoom,true,'an interrupted speaker is no longer in close-up');
+  assert.deepEqual(errors,[]);await page.close();
+  // 연습실을 나가면 무대가 쉬고, 새로 앉은 학생은 첫 그림부터 자세를 갖춤(느린 기기에서 그림 무대로 바뀌지 않게 3D를 켜 둠)
+  const app=await browser.newPage({viewport:{width:1280,height:800},locale:'ko-KR'});await app.addInitScript(()=>{try{localStorage.setItem('dasi.stage','on');}catch{}});await app.goto(base);await app.evaluate(async()=>{window.__stage=(await import('./stage/index.js')).currentStage;});
+  await app.locator('[data-action="quick"]').click();await app.locator('#stage-slot .stage-host[data-stage-ready="1"]').waitFor({timeout:60000});
+  await app.locator('[data-action="go"][data-view="home"]:visible').first().click();await app.waitForFunction(()=>document.documentElement.dataset.view==='home');
+  assert.equal(await app.evaluate(()=>window.__stage().renderer.debug.paused),true,'the stage rests after leaving the room');await app.close();
+  results.push('switch: failed loads retried, 3D off while loading, silent losses on the first screen, rest after leaving');
+ }
  // 4. 첫 화면: 그려지는 동안에는 3D 파일도 WebGL도 쓰지 않음. 한가해지면 무대를 숨은 채로 미리 준비하고, 연습실에서는 그 무대를 그대로 씀. 설정에서 끌 수 있음.
  if(run('library')){
   const page=await browser.newPage({viewport:{width:1366,height:820},locale:'ko-KR'});

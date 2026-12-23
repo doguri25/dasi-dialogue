@@ -8,7 +8,7 @@ export function appBar(view,{records,connected}){
  const nav=(v,ic,label,extra='')=>`<button type="button" class="nav ${view===v?'on':''}" data-action="go" data-view="${v}" ${view===v?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${extra}</button>`;
  return `<header class="appbar"><a class="brand" href="#" data-action="go" data-view="home" aria-label="다시, 대화 첫 화면"><img src="mark.svg" alt="" width="28" height="28"><span>다시, 대화</span></a>
   <nav aria-label="주 메뉴">${nav('home','grid','사례')}${nav('history','clock','기록',records?`<span class="count">${records}</span>`:'')}${nav('help','help','도움말')}</nav>
-  <button type="button" class="nav settings" data-action="settings" aria-label="설정${connected?' — AI 연결됨':''}">${icon('gear')}<span>설정</span>${connected?'<i class="dot" aria-hidden="true"></i>':''}</button></header>`;
+  <button type="button" class="nav settings" id="open-settings" data-action="settings" aria-label="설정${connected?' — AI 연결됨':''}">${icon('gear')}<span>설정</span>${connected?'<i class="dot" aria-hidden="true"></i>':''}</button></header>`;
 }
 
 export function historyView(saved){
@@ -55,8 +55,8 @@ export function aiSection(state,providers){
   :`${fields}<div class="row">${btn('check-key','연결 확인','btn outline')}${forget}</div><p id="connection-status" class="fine" role="status"></p><p class="fine">${keyNote}</p>`}
   <p class="fine">AI를 쓰면 사례와 연습 대화가 고른 서비스로 전송돼요. 실제 학생의 이름은 적지 마세요.</p></div></section>`;
 }
-export function settingsSheet(state,{providers,stagePref,soundsOn,version=''}){
- return `${dialogHead('설정')}
+export function settingsSheet(state,{providers,stagePref,soundsOn,version='',reason=''}){
+ return `${dialogHead('설정')}${reason?`<p class="callout warn" role="alert">${e(reason)}</p>`:''}
  <section class="set"><h3>글자 크기</h3><div class="radio-cards three sizes">${[['normal','보통'],['large','크게'],['xlarge','아주 크게']].map(([v,l])=>`<label class="size-${v}"><input type="radio" name="text-size" value="${v}" ${state.textSize===v?'checked':''}><span><strong>${l}</strong><small aria-hidden="true">가나다</small></span></label>`).join('')}</div></section>
  ${aiSection(state,providers)}
  <section class="set"><h3>3D 대화 장면</h3><div class="radio-cards three">${[['auto','자동','기기에 맞춰요'],['on','켜기','늘 3D'],['off','끄기','그림 무대']].map(([v,l,d])=>`<label><input type="radio" name="stage-pref" value="${v}" ${stagePref===v?'checked':''}><span><strong>${l}</strong><small>${d}</small></span></label>`).join('')}</div></section>

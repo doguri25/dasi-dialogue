@@ -11,7 +11,7 @@ const warn=err=>{try{console.warn('다시, 대화 무대:',err);}catch{}};
 const guard=r=>new Proxy(r,{get(t,k){const v=t[k];return typeof v==='function'?(...a)=>{try{return v.apply(t,a);}catch(err){warn(err);}}:v;}});
 const wait=(ms,alive)=>new Promise(res=>{const end=performance.now()+ms;(function tick(){if(!alive()||performance.now()>=end)return res();setTimeout(tick,Math.min(50,end-performance.now()));})();});
 
-export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,onNotice,slowFallback=true}={}) {
+export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,onNotice,onMode,slowFallback=true}={}) {
  const element=document.createElement('div');
  element.className='stage-host';element.setAttribute('aria-hidden','true');
  element.dataset.stageMode=mode;element.dataset.stageState='idle';
@@ -44,8 +44,8 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
  const pointerAt=(x,y)=>{if(x==null)return renderer?.setPointer(null);const r=element.getBoundingClientRect();if(!r.width||!r.height)return;renderer?.setPointer(((x-r.left)/r.width)*2-1,1-((y-r.top)/r.height)*2);};
 
  // 아직 한 번도 보여 주지 않은 무대(미리 준비하는 중)의 알림은 모아 두었다가, 연습실에 들어갔을 때 그때도 그림 무대면 알립니다.
- let shown=false,held='';
- const notice=text=>{if(shown)onNotice?.(text);else held=text;};
+ let held='';
+ const notice=text=>{if(!detached)onNotice?.(text);else held=text;};
  let renderer=null,loading=null,state='idle',token=0,skipLine=false,voice=null,detached=true,swapping=false,lastTeacherAt=-1e9,thinkTimer=0,attendTimer=0;
  let cast={scenario:null,phase:'pre',target:'v',seats:[],key:''};
  const roleState=new Map();   // role → {state, mood, intensity}
@@ -62,17 +62,17 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   for(const role of cast.seats)apply(role);
  }
 
- let generation=0;
+ let generation=0,wanted=mode,retry=false;
  async function useRenderer(kind,{bestLevel=0}={}){
   // 나중에 요청한 무대가 이깁니다. 3D를 불러오는 사이 그림 무대로 바꾸면 늦게 끝난 3D는 버립니다.
-  const gen=++generation;
+  const gen=++generation;wanted=kind;
   const container=document.createElement('div');container.className='stage-render';
   let next;
   if(kind==='3d'){
-   try{const create=await load3D();if(gen!==generation)return renderer;next=await create(container,{reducedMotion,bestLevel,onSlow:()=>{if(slowFallback)fallback('slow');},onFirstFrame:()=>{if(gen===generation)element.dataset.stageReady='1';}});}
+   try{const create=await load3D();if(gen!==generation)return renderer;next=await create(container,{reducedMotion,bestLevel,onSlow:()=>{if(slowFallback)fallback('slow');},onFirstFrame:()=>{if(gen===generation)element.dataset.stageReady='1';}});if(next.canvas?.getContext('webgl2')?.isContextLost()){next.dispose();next=null;}}
    catch{next=null;}
    if(gen!==generation){next?.dispose();return renderer;}
-   if(!next){notice('이 기기에서는 3D 장면을 열 수 없어 그림 무대로 보여 드려요.');kind='2d';}
+   if(!next){retry=detached;notice('이 기기에서는 3D 장면을 열 수 없어 그림 무대로 보여 드려요.');kind=wanted='2d';}
   }
   if(kind==='2d')next=createFlat(container);
   const old=renderer;renderer=guard(next);
@@ -83,11 +83,12 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   if(next.onLost)next.onLost(why=>fallback('lost',why));
   applyAll();
   if(detached)renderer.pause();
+  onMode?.(kind);
   return renderer;
  }
  // 그래픽 문맥이 끊겼다 돌아오면 화질을 한 단계 낮춰 3D를 다시 만듭니다(설계 5.6). 잇달아 끊기는 기기에서는 두 번까지만 다시 만듭니다.
  const MAX_REBUILDS=2;
- let restoreWatch=null,restoreGen=-1,rebuilds=0;
+ let restoreWatch=null,restoreGen=-1,rebuilds=0,hiddenRebuilds=0;
  function cancelRestore(){const stop=restoreWatch;restoreWatch=null;try{stop?.();}catch(err){warn(err);}}
  function fallback(reason,why){
   if(swapping||element.dataset.stageMode==='2d')return;
@@ -97,19 +98,19 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   else notice('그래픽 장치가 멈춰 그림 무대로 바꿨어요.');
   // 문맥이 끊긴 때만 돌아오기를 기다립니다. 그리기 오류로 바꾼 경우에는 돌아올 문맥이 없습니다.
   cancelRestore();
-  if(reason==='lost'&&why==='context'&&rebuilds<MAX_REBUILDS&&from?.watchRestore)restoreWatch=from.watchRestore(()=>{restoreWatch=null;rebuild(lostLevel+1);})||null;
+  if(reason==='lost'&&why==='context'&&(detached?hiddenRebuilds<6:rebuilds<MAX_REBUILDS)&&from?.watchRestore){const hidden=detached;restoreWatch=from.watchRestore(()=>{restoreWatch=null;rebuild(hidden?lostLevel:lostLevel+1,hidden);})||null;}
   queueMicrotask(()=>{const done=useRenderer('2d');restoreGen=generation;done.finally(()=>{swapping=false;});});
  }
- function rebuild(bestLevel){
+ function rebuild(bestLevel,hidden){
   // 그사이 다른 무대를 골랐다면(설정에서 3D 끄기·켜기) 그 선택을 따릅니다.
   if(generation!==restoreGen||element.dataset.stageMode!=='2d')return;
-  rebuilds++;
-  loading=useRenderer('3d',{bestLevel}).then(r=>{if(element.dataset.stageMode==='3d'){if(shown)notice('그래픽 장치가 돌아와 3D 장면을 다시 열었어요.');else held='';}return r;});
+  if(hidden)hiddenRebuilds++;else rebuilds++;
+  loading=useRenderer('3d',{bestLevel}).then(r=>{if(element.dataset.stageMode==='3d'){if(!detached)notice('그래픽 장치가 돌아와 3D 장면을 다시 열었어요.');else held='';}return r;});
  }
  loading=useRenderer(mode);
 
  function stopVoice(){if(voice&&'speechSynthesis' in window){try{speechSynthesis.cancel();}catch{}}voice=null;}
- function interrupt(){token++;skipLine=false;stopVoice();for(const role of cast.seats)renderer?.setMouth(role,'REST',0);}
+ function interrupt(){token++;skipLine=false;stopVoice();renderer?.setFocus?.(null);for(const role of cast.seats)renderer?.setMouth(role,'REST',0);}
 
  // 한 사람의 한 줄을 말합니다. 끝나거나 끼어들기·넘기기가 오면 끝냅니다.
  async function sayLine(m,{tts,risk},my){
@@ -182,7 +183,8 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   attach(slot){
    if(!slot)return;
    if(element.parentNode!==slot)slot.appendChild(element);
-   detached=false;shown=true;renderer?.resume();renderer?.resize?.();
+   detached=false;renderer?.resume();renderer?.resize?.();
+   if(retry){retry=false;held='';loading=useRenderer('3d');}
    if(held&&renderer){const text=held;held='';if(element.dataset.stageMode==='2d')onNotice?.(text);}
    if(cast.phase==='lobby')lobby(token);   /* 첫 화면에 돌아오면 대화실의 이야기를 다시 시작합니다 */
   },
@@ -253,7 +255,7 @@ export function createDirector({mode='3d',reducedMotion=false,load3D,createFlat,
   // 응답 실패 등으로 방금 일을 없던 것으로 할 때: 멈추고, 대기 자세로, 자막을 비웁니다.
   reset(){interrupt();clearTimeout(thinkTimer);state='idle';setHost();setSpeaker(null);for(const role of cast.seats)setRole(role,'idle');hideCaption();},
   interrupt(){interrupt();if(state!=='idle'){state='idle';setHost();setSpeaker(null);for(const role of cast.seats)setRole(role,'idle');}},
-  setMode(kind){cancelRestore();if(kind!==element.dataset.stageMode){loading=useRenderer(kind);}return loading;},
+  setMode(kind){cancelRestore();held='';retry=false;if(kind!==wanted){loading=useRenderer(kind);}return loading;},
   setReducedMotion(b){reducedMotion=!!b;},
   setSlowFallback(b){slowFallback=!!b;}
  };

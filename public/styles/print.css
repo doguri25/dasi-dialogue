@@ -21,7 +21,7 @@ body{font-size:10.5pt;line-height:1.65}
 .pair>div,.next-practice,.evidence article,.review-retries article{-webkit-print-color-adjust:exact;print-color-adjust:exact;background:none!important;box-shadow:inset 0 0 0 .8pt #b9c1cc!important;border:0!important;padding:9pt 11pt!important;border-radius:8pt!important;break-inside:avoid}
 .evidence{display:grid!important;grid-template-columns:1fr 1fr;gap:8pt}
 .evidence blockquote,.evidence .bubble{font-size:inherit!important;line-height:inherit!important}
-.reflection{display:block!important;margin-top:12pt;font-weight:760}
+.reflection{break-after:avoid;display:block!important;margin-top:12pt;font-weight:760}
 .print-reflection{display:block!important;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5pt;padding:9pt 11pt;min-height:3.2em;border:.8pt solid #8a93a3;border-radius:8pt;font-weight:400;break-inside:avoid}
 .review-transcript{display:block!important;margin-top:12pt}
 .review-transcript .line{padding:5pt 0!important;break-inside:avoid;border-top:.6pt solid #c9d0d9!important}

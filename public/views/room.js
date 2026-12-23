@@ -31,7 +31,7 @@ function roomBar(s,c,{saveState,connected},left){
   <span class="save-state ${saveState==='failed'?'failed':''}" role="status">${saveState==='failed'?'저장 공간을 쓸 수 없어요':icon('check')+'자동 저장'}</span>
   <span class="phase-short" aria-hidden="true">${STEPS[at]?.[1]||''} ${at+1}/3</span>
   <button type="button" class="icon-btn notes-toggle" data-action="notes" data-tab="checks" aria-haspopup="dialog" aria-label="노트 열기 — 확인할 것 ${left}개">${icon('note')}<span>노트</span>${left?`<span class="badge">${left}</span>`:''}</button>
-  <button type="button" class="icon-btn room-settings" data-action="settings" aria-label="설정${connected?' — AI 연결됨':''}">${icon('gear')}<span class="wide-only">설정</span>${connected?'<i class="dot" aria-hidden="true"></i>':''}</button>
+  <button type="button" class="icon-btn room-settings" id="open-settings" data-action="settings" aria-label="설정${connected?' — AI 연결됨':''}">${icon('gear')}<span class="wide-only">설정</span>${connected?'<i class="dot" aria-hidden="true"></i>':''}</button>
   <button type="button" class="btn finish" data-action="finish">${icon('flag')}<span>마치기</span></button>
  </header>`;
 }
@@ -39,8 +39,8 @@ function faces(s,c,locked){
  const roles=s.phase==='pre'?['v','a','g']:['all','v','a','g'];
  return `<fieldset class="faces" ${locked?'disabled':''}><legend class="sr-only">${s.phase==='pre'?'지금 만나는 사람':'말을 건넬 사람'}</legend>${roles.map(k=>`<input class="sr-only" type="radio" name="target" id="target-${k}" value="${k}" ${s.target===k?'checked':''}><label class="face ${s.target===k?'on':''}" for="target-${k}" title="${e(ROLE_TAG[k])}">${avatar(k,c)}<span>${e(k==='all'?'모두':roleName(c,k))}</span></label>`).join('')}</fieldset>`;
 }
-function stageTools(state,threeD){
- return `<div class="stage-tools">${btn('tts-toggle',icon(state.tts?'volume':'mutedVolume')+'<span class="wide-only">목소리</span>','icon-btn ghost '+(state.tts?'on':''),`aria-pressed="${state.tts}" aria-label="목소리로 듣기" title="목소리 ${state.tts?'켜짐':'꺼짐'}"`)}${btn('stage-mode',icon(threeD?'image':'cube')+`<span class="wide-only">${threeD?'그림으로':'3D로'}</span>`,'icon-btn ghost',`aria-label="${threeD?'그림 무대로 보기':'3D로 보기'}"`)}</div>`;
+export function stageTools(state,threeD){
+ return `<div class="stage-tools">${btn('tts-toggle',icon(state.tts?'volume':'mutedVolume')+'<span class="wide-only">목소리</span>','icon-btn ghost '+(state.tts?'on':''),`id="tool-tts" aria-pressed="${state.tts}" aria-label="목소리로 듣기" title="목소리 ${state.tts?'켜짐':'꺼짐'}"`)}${btn('stage-mode',icon(threeD?'image':'cube')+`<span class="wide-only">${threeD?'그림으로':'3D로'}</span>`,'icon-btn ghost',`id="tool-stage" aria-label="${threeD?'그림 무대로 보기':'3D로 보기'}"`)}</div>`;
 }
 // 노트의 네 가지: 넓은 화면은 무대 위 단추로 바로 열고, 휴대전화는 머리줄의 노트 단추로 연 뒤 갈피로 옮겨 다닙니다.
 export const NOTE_TABS=s=>[['checks',s.phase==='pre'?'확인할 것':s.phase==='main'?'확인·합의':'합의 기록','checklist'],['coach','코치','spark'],['log','지난 대화','chat'],['doc','신청서','doc']];
@@ -70,7 +70,13 @@ function messageHtml(m,c,undo,old){
 }
 // 이어지는 제안은 방금 들은 말을 되짚는 앞부분(“…”라고 말해 주었구나.)이 넷 모두 같으므로, 그 부분은 옅게 두고 이어지는 질문을 또렷하게 보여 줍니다(보내는 글은 전체).
 const ECHO=/^([^“]{0,16}“[^”]*”라고 (?:말해 주었구나|말씀하셨군요)\.\s*)([\s\S]+)$/;
-function sugText(text){const m=String(text).match(ECHO);return m?`<span class="echo">${e(m[1])}</span>${e(m[2])}`:e(text);}
+// 학생이 되물으면 네 제안이 모두 같은 답으로 시작합니다. 그 앞말도 옅게 두어 서로 다른 물음이 눈에 띄게 합니다.
+export function sharedLead(texts){
+ if(texts.length<2)return '';
+ let n=0;while(texts.every(t=>n<t.length&&t[n]===texts[0][n]))n++;
+ const m=texts[0].slice(0,n).match(/^[\s\S]*[.!?]\s/);return m&&texts.every(t=>t.length>m[0].length)?m[0]:'';
+}
+function sugText(text,lead=''){const m=lead?[text,lead,String(text).slice(lead.length)]:String(text).match(ECHO);return m?`<span class="echo">${e(m[1])}</span>${e(m[2])}`:e(text);}
 function suggestionHead(s,c,options){
  const intro=s.phase==='pre'&&preStepFor(s)==='intro',source=options[0]?.source;
  const step=s.phase==='pre'?`<span class="pre-steps"><b class="${intro?'now':'done'}">1 모임 안내</b><b class="${intro?'':'now'}">2 이야기 듣기</b></span>`:`<span class="pre-steps"><b class="now">${phases[s.phase]} · ${s.target==='all'?'모두에게':e(roleName(c,s.target))+'에게'}</b></span>`;
@@ -80,10 +86,10 @@ function suggestionHead(s,c,options){
 function composer(s,c,state,options,ctx){
  const {recording,interim,speechInfo}=ctx;
  const shown=options.slice(state.page*4,state.page*4+4),dis=state.busy||recording?'disabled':'';
- const intro=s.phase==='pre'&&preStepFor(s)==='intro';
+ const intro=s.phase==='pre'&&preStepFor(s)==='intro',lead=sharedLead(shown.map(q=>q.text));
  return `<section class="composer" aria-label="질문하기">
   <div class="suggestions">${suggestionHead(s,c,options)}
-   <div class="suggestions-track" id="sug-track" data-keep-scroll="${e(shown.map(q=>q.id).join('|'))}">${shown.map((q,i)=>`<div class="sug ${Array.from(q.text).length>80?'long':''}"><button type="button" class="sug-say" data-action="say" data-id="${e(q.id)}" aria-keyshortcuts="${i+1}" ${dis}><span class="sug-label"><kbd aria-hidden="true">${i+1}</kbd>${e(q.label)}</span><span class="sug-text">${sugText(q.text)}</span></button><button type="button" class="sug-edit" data-action="edit-suggestion" data-id="${e(q.id)}" aria-label="고쳐 쓰기: ${e(q.label)}" title="입력칸에 넣어 고쳐 쓰기" ${dis}>${icon('pencil')}</button></div>`).join('')}</div>
+   <div class="suggestions-track" id="sug-track" data-keep-scroll="${e(shown.map(q=>q.id).join('|'))}">${shown.map((q,i)=>`<div class="sug ${Array.from(q.text).length>80?'long':''}"><button type="button" class="sug-say" data-action="say" data-id="${e(q.id)}" aria-keyshortcuts="${i+1}" ${dis}><span class="sug-label"><kbd aria-hidden="true">${i+1}</kbd>${e(q.label)}</span><span class="sug-text">${sugText(q.text,lead)}</span></button><button type="button" class="sug-edit" data-action="edit-suggestion" data-id="${e(q.id)}" aria-label="고쳐 쓰기: ${e(q.label)}" title="입력칸에 넣어 고쳐 쓰기" ${dis}>${icon('pencil')}</button></div>`).join('')}</div>
   </div>
   <form id="compose" class="compose">
    <textarea id="draft" rows="1" aria-label="직접 말하기" placeholder="${ctx.compact?'직접 말하기':(intro?'직접 안내하거나 고쳐 써도 좋아요':'직접 묻거나 반응해 보세요')+' · Enter 보내기'}" maxlength="4000" ${state.busy?'disabled':''} ${recording?'readonly':''}>${e(state.draft)}</textarea>

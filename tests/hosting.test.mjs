@@ -78,3 +78,7 @@ test('the built-in key is limited per address and explains itself when it cannot
   const res=await invoke(broken,free());assert.equal(res.status,503);assert.match(res.data.error,/기본으로 연결된 AI/);assert.match(res.data.error,/시나리오 체험/);
  }
 });
+test('a busy provider on the built-in key does not send the teacher to a key they do not have',async()=>{
+ const busy=createAPIHandler(async()=>{throw new AppError(429,'업스테이지 · HTTP 429');},{serverKey:'server-side-secret-value'});
+ const res=await invoke(busy,free());assert.equal(res.status,429);assert.match(res.data.error,/요청이 몰렸어요/);assert.match(res.data.error,/유지됩니다/);assert.doesNotMatch(res.data.error,/HTTP|설정/);
+});

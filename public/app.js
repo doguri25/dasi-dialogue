@@ -3,17 +3,17 @@ import {scenarios,phases,roleName} from './scenarios.js';
 import {questionOptions} from './questions.js';
 import {preStepFor,markIntroductionSent} from './premeeting.js';
 import {canAdvance,transition,opening,demoReply,localReview,exportText} from './engine.js';
-import {rememberWorkspace,restoreWorkspace,phaseReadiness} from './workspace.js';
+import {rememberWorkspace,restoreWorkspace,storedSession,phaseReadiness} from './workspace.js';
 import {canRetry,retryLastTurn} from './retry.js';
 import {sceneAt} from './replay.js';
 import {createSounds} from './sounds.js';
 import {startSession,defaultOutcome,worthKeeping,upsertRecord,remainingChecks} from './flow.js';
-import {getStage,readStagePreference,writeStagePreference,stageMode,onStageNotice,preloadStage,warmStage,warmStageWhenIdle} from './stage/index.js';
+import {getStage,readStagePreference,writeStagePreference,stageMode,onStageNotice,onStageMode,currentStage,preloadStage,warmStage,warmStageWhenIdle} from './stage/index.js';
 import {VERSION} from './version.js';
 import {navigate,flyFrom,popIn,fadeUp,ghostTo,bump,glow,stagger} from './motion.js';
 import {e} from './views/ui.js';
 import {homeView,caseDialog} from './views/home.js';
-import {roomView,checksSection,notesPanel,suggestionsPanel} from './views/room.js';
+import {roomView,stageTools,checksSection,notesPanel,suggestionsPanel} from './views/room.js';
 import {reviewView} from './views/review.js';
 import {appBar,historyView,helpView,settingsSheet,aiSection} from './views/pages.js';
 
@@ -31,6 +31,7 @@ const state={view:'home',query:'',grade:'전체',category:'전체',difficulty:'�
 const TEXT_SIZES=['normal','large','xlarge'];
 const sizeDefault=()=>matchMedia('(min-width: 720px) and (min-height: 560px)').matches?'large':'normal';
 try{const v=localStorage.getItem('dasi.text-size'),old=localStorage.getItem('dasi.large-text');state.textSize=TEXT_SIZES.includes(v)?v:old==null?sizeDefault():old==='true'?'large':'normal';}catch{state.textSize=sizeDefault();}
+let known={id:'',at:'',sig:''};   // 이 창이 마지막으로 읽거나 쓴 기록. 다른 창이 그 뒤에 고쳤는지 알아봅니다.
 let saveState='ok',saveTimer=0,toastTimer=0,lastDeleted=null;
 let flySource=null,pressedSuggestion=null,savePulseAt=0;
 let tipSeen=false;try{tipSeen=localStorage.getItem('dasi.tip.room')==='1';}catch{}
@@ -70,7 +71,7 @@ function render(){
  root.dataset.view=inRoom()?'room':state.view==='room'&&s?'review':state.view;
  const key=[root.dataset.view,s?.id,s?.phase,s?.target].join(':');
  let html;
- if(inRoom()){const c=scenario();html=roomView(s,c,state,{options:options(),recording,interim,speechInfo,threeD:(stage?.mode||stageMode())==='3d',saveState,connected:connected(),compact:shownCompact=isCompact(),tip:!tipSeen&&!s.messages.some(m=>m.kind==='teacher')});}
+ if(inRoom()){const c=scenario();html=roomView(s,c,state,{options:options(),recording,interim,speechInfo,threeD:(currentStage()?.mode||stageMode())==='3d',saveState,connected:connected(),compact:shownCompact=isCompact(),tip:!tipSeen&&!s.messages.some(m=>m.kind==='teacher')});}
  else{
   const bar=appBar(state.view==='room'?'':state.view,{records:saved.length,connected:connected()});
   if(state.view==='room'&&s){const c=scenario();html=bar+reviewView(s,c,state,{replayScene:state.replay?sceneAt(s,state.replay.index):null});}
@@ -89,7 +90,7 @@ function render(){
  if(!sameScreen&&!reduced()&&typeof document.startViewTransition!=='function')$('#main')?.animate([{opacity:0},{opacity:1}],{duration:200,easing:'ease-out'});
  if(!sameScreen&&root.dataset.view==='home')stagger(document.querySelectorAll('.case'));
  shownKey=key;
- sizeDraft();syncStage();syncDialog();
+ sizeDraft();syncStage();syncDialog();holdBack();
 }
 // 방금 나눈 말이 다 보이게 맨 아래로. 답이 칸보다 길면 답의 첫 줄부터 보이게 합니다.
 // 위나 아래가 잘려 있으면 그쪽 가장자리를 흐려 더 있음을 알립니다.
@@ -103,13 +104,15 @@ function sizeDraft(){const d=$('#draft');if(!d)return;d.style.height='auto';d.st
 
 // ── 무대 ───────────────────────────────────────────────
 onStageNotice(text=>notify(text));
+// 3D는 나중에 준비가 끝나므로, 무대가 실제로 바뀐 때에 '3D로/그림으로' 단추의 이름을 맞춥니다(초점은 그대로).
+onStageMode(kind=>{const b=$('.stage-tools [data-action="stage-mode"]');if(!b)return;const t=document.createElement('div');t.innerHTML=stageTools(state,kind==='3d');const n=t.querySelector('[data-action="stage-mode"]');b.innerHTML=n.innerHTML;b.setAttribute('aria-label',n.getAttribute('aria-label'));});
 function castMoods(){const out={};for(const m of state.session?.messages||[])if(m.kind==='participant'&&m.phase===state.session.phase)out[m.speaker]={mood:m.mood,risk:m.risk};return out;}
 function syncStage(){
  const s=state.session,slot=$('#stage-slot');
  if(slot&&inRoom()){stage=getStage();stage.attach(slot);stage.setCast({scenario:scenario(),phase:s.phase,target:s.target,moods:castMoods(),sessionId:s.id+':'+(s.retries?.length||0)});stage.onPick(pickTarget);stage.setPickable(['main','post'].includes(s.phase)&&!state.busy&&!recording);return;}
  stage?.setPickable(false);
  const rs=$('#replay-slot');if(rs&&state.replay){stage=getStage();stage.attach(rs);return;}
- if(stage?.element.isConnected)stage.detach();
+ stage?.detach();
 }
 // 단계가 바뀌면 무대 위에 단계 이름이 잠깐 떴다 사라집니다.
 function chapter(index){
@@ -119,13 +122,41 @@ function chapter(index){
  el.append(num,name);frame.append(el);setTimeout(()=>el.remove(),2400);
 }
 
+// 뒤로 가기(휴대전화의 단추, 브라우저의 화살표): 앱 밖으로 나가지 않고 팝업을 닫거나 첫 화면으로 돌아옵니다.
+// 첫 화면이 아니거나 팝업이 열려 있는 동안만 자리 하나를 끼워 둡니다.
+const inside=()=>state.view!=='home'||$('#modal').open;
+function holdBack(){if(inside()&&!history.state?.dasi)history.pushState({dasi:1},'');}
+addEventListener('popstate',()=>{if(!inside())return;if($('#modal').open){closeDialog();setTimeout(holdBack);}else if(state.busy)holdBack();else go('home');});
+// '본문으로 이동'은 주소를 바꾸지 않고 초점만 옮깁니다(주소가 바뀌면 뒤로 가기로 읽혀 연습실에서 나가집니다).
+$('.skip')?.addEventListener('click',e=>{e.preventDefault();$('#main')?.focus();});
+
 // ── 저장(자동) ───────────────────────────────────────────
+// 이 창에서 바뀐 것이 있는지 보는 표시(보고 있는 사람이나 쪽 번호가 아니라 연습의 내용)
+const signature=s=>JSON.stringify([s.phase,s.messages.length,s.messages.at(-1)?.text||'',s.checks,s.agreement,s.reflection||'',!!s.finished,s.outcome||'',s.retries?.length||0,Object.entries(s.workspace?.drafts||{}).filter(([,v])=>v.trim()),(state.review||s.savedReview)?.summary||'']);
+const remember=(s,at)=>{known={id:s.id,at:at||'',sig:signature(s)};};
+// 다른 창에서 이어 간 연습은, 이 창에서 바꾼 것이 없으면 그 내용으로 맞춥니다.
+function syncFromOther(){
+ const s=state.session;if(!s||state.busy||recording||known.id!==s.id)return;
+ rememberWorkspace(s,{draft:state.draft,inputMode:'write',selectedChoice:null,choicePage:state.page});if(signature(s)!==known.sig)return;
+ const r=saved.find(x=>x.id===s.id);if(!r||r.savedAt===known.at)return;
+ stopSpeech();endReplay();state.session=JSON.parse(JSON.stringify(r));state.review=r.savedReview||null;const w=restoreWorkspace(state.session,scenario());state.draft=w.draft;state.page=w.choicePage;state.error='';remember(state.session,r.savedAt);if(state.view==='room')render();
+}
 function persist(){
  clearTimeout(saveTimer);saveTimer=0;const s=state.session;if(!s)return;
  rememberWorkspace(s,{draft:state.draft,inputMode:'write',selectedChoice:null,choicePage:state.page});
  if(!worthKeeping(s)&&!saved.some(x=>x.id===s.id))return;
- const next=upsertRecord(readRecords()??saved,s,state.review);
- try{localStorage.setItem(storageKey,JSON.stringify(next));saved=next;setSaveState('ok');if(performance.now()-savePulseAt>1500){savePulseAt=performance.now();requestAnimationFrame(()=>bump($('.save-state .icon'),1.4));}}catch{saved=next;setSaveState('failed');}
+ const disk=readRecords(),base=!disk?saved:saveState==='failed'?[...saved,...disk.filter(d=>!saved.some(x=>x.id===d.id))]:disk;
+ if(disk&&known.id===s.id){
+  const at=disk.findIndex(x=>x.id===s.id),theirs=disk[at];
+  // 이 창에서 바꾼 것이 없으면 다른 창의 새 내용이나 지운 것을 되돌리지 않습니다. 보고 있던 사람·제안 쪽만 그 자리에 적습니다.
+  if(signature(s)===known.sig){
+   if(theirs?.savedAt===known.at)try{const next=disk.map((x,i)=>i===at?{...storedSession(s,state.review),savedAt:known.at}:x);localStorage.setItem(storageKey,JSON.stringify(next));saved=next;}catch{}
+   return;
+  }
+  if(theirs&&theirs.savedAt!==known.at){s.id=crypto.randomUUID();notify('다른 창에서 이어 간 연습이라 따로 저장했어요.');}
+ }
+ const next=upsertRecord(base,s,state.review);
+ try{localStorage.setItem(storageKey,JSON.stringify(next));saved=next;remember(s,next[0].savedAt);setSaveState('ok');if(performance.now()-savePulseAt>1500){savePulseAt=performance.now();requestAnimationFrame(()=>bump($('.save-state .icon'),1.4));}}catch{saved=next;setSaveState('failed');}
 }
 function persistSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,450);}
 function setSaveState(v){if(v===saveState)return;saveState=v;const el=$('.save-state');if(el){el.classList.toggle('failed',v==='failed');el.textContent=v==='failed'?'저장 공간을 쓸 수 없어요':'자동 저장';}if(v==='failed')notify('이 브라우저에 저장할 수 없어요. 회고에서 내려받기를 이용해 주세요.');}
@@ -155,7 +186,7 @@ function open(record){
 function openNow(record){
  persist();stopSpeech();endReplay();
  state.session=JSON.parse(JSON.stringify(record));state.review=state.session.savedReview||null;
- const w=restoreWorkspace(state.session,scenario());state.draft=w.draft;state.page=w.choicePage;state.error='';speechInfo='';state.view='room';
+ const w=restoreWorkspace(state.session,scenario());state.draft=w.draft;state.page=w.choicePage;state.error='';speechInfo='';state.view='room';remember(state.session,record.savedAt);
  if(state.session.phase==='intake'){state.session.phase='pre';state.session.application={...state.session.application,readAt:state.session.application?.readAt||new Date().toISOString()};greetTarget();}
  render();$('#main')?.focus({preventScroll:true});
 }
@@ -190,7 +221,7 @@ async function sendMessage(raw,method){
  const s=state.session,text=String(raw||'').trim();
  if(state.busy||recording||!inRoom()||!text)return;
  if(restoring&&state.mode==='ai'&&!aiReady()){notify('AI에 연결하고 있어요. 잠시만 기다려 주세요.');await restoring;return sendMessage(raw,method);}
- if(state.mode==='ai'&&!aiReady()){openSettings();notify('AI 역할 대화에는 API 키가 필요해요. 키를 넣거나 시나리오 체험으로 바꿔 주세요.');$('#api-key')?.focus();return;}
+ if(state.mode==='ai'&&!aiReady()){openSettings('AI 역할 대화에는 API 키가 필요해요. 키를 넣거나 시나리오 체험으로 바꿔 주세요.');$('#api-key')?.focus();return;}
  if(s.messages.length>154){state.error='이 연습의 대화 한도에 가까워졌어요. 마치기를 눌러 회고해 주세요.';render();return;}
  if(state.tts)primeVoice();sounds.play('send');state.error='';speechInfo='';
  const preStep=s.phase==='pre'?preStepFor(s):undefined;if(preStep)s.preSteps={...s.preSteps,[s.target]:preStep};
@@ -280,9 +311,9 @@ function syncDialog(){
  const el=id&&document.getElementById(id);if(el){el.focus({preventScroll:true});if(typeof sel==='number'&&el.setSelectionRange)try{el.setSelectionRange(sel,sel);}catch{}}
 }
 function labelDialog(d){const h=d.querySelector('h2');if(h){h.id='dialog-title';d.setAttribute('aria-labelledby','dialog-title');}}
-function showDialog(html,cls='',kind=''){const d=$('#modal');if(recording){stopSpeech();render();}d.className=cls;dialogKind=kind;d.innerHTML=html;labelDialog(d);if(!d.open)d.showModal();d.scrollTop=0;}
+function showDialog(html,cls='',kind=''){const d=$('#modal');if(recording){stopSpeech();render();}d.className=cls;dialogKind=kind;d.innerHTML=html;labelDialog(d);if(!d.open)d.showModal();d.scrollTop=0;holdBack();}
 function closeDialog(){const d=$('#modal');if(d.open)d.close();}
-function openSettings(){showDialog(settingsSheet(state,{providers,stagePref:readStagePreference(),soundsOn:sounds.enabled,version:VERSION}),'sheet');askBuiltin();}
+function openSettings(reason=''){if(typeof reason!=='string')reason='';showDialog(settingsSheet(state,{reason,providers,stagePref:readStagePreference(),soundsOn:sounds.enabled,version:VERSION}),'sheet','settings');askBuiltin();}
 // 기본 키가 있는지는 설정을 처음 열 때(지난번에 AI를 골랐으면 앱을 열 때) 한 번만 묻습니다(있다·없다만 옵니다).
 let builtinAsked=false;
 async function askBuiltin(){
@@ -371,8 +402,8 @@ const actions={
  unfinish:reopen,
  reopen,
  print:()=>{preparePrint();window.print();},
- export:()=>{const s=state.session,c=scenario(),blob=new Blob([exportText(s,c,state.review||s.savedReview||localReview(s,c))],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`다시대화-${s.scenarioId}-${new Date().toISOString().slice(0,10)}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
- 'ai-review':async()=>{if(restoring)await restoring;if(state.mode!=='ai'||!aiReady()){openSettings();notify('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
+ export:()=>{const s=state.session,c=scenario(),blob=new Blob([exportText(s,c,state.review||s.savedReview||localReview(s,c))],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`다시대화-${s.scenarioId}-${new Date().toLocaleDateString('sv-SE')}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
+ 'ai-review':async()=>{if(restoring)await restoring;if(state.mode!=='ai'||!aiReady()){openSettings('AI를 연결한 뒤 심층 회고를 요청해 주세요.');return;}state.busy=true;state.error='';render();try{state.review=await api('review',{provider:state.provider,model:state.model,apiKey:state.apiKey,session:sessionForAI(state.session)});}catch(err){state.error=err.message;}finally{state.busy=false;persist();render();}},
  replay:b=>playReplay(Number(b.dataset.index))
 };
 const ALWAYS=new Set(['close','sound-toggle','tts-toggle','settings','notes','note-tab','check-key','forget-key']);
@@ -383,7 +414,7 @@ document.addEventListener('click',event=>{
  const a=b.dataset.action,fn=actions[a];if(!fn)return;
  event.preventDefault();
  if(event.detail>1&&ONCE.has(a))return;
- if((state.busy||keyChecking)&&!ALWAYS.has(a))return;
+ if((state.busy||keyChecking)&&!ALWAYS.has(a)){notify(keyChecking?'연결을 확인하고 있어요. 잠시만 기다려 주세요.':'답을 기다리고 있어요. 잠시만 기다려 주세요.');return;}
  fn(b);
 });
 document.addEventListener('submit',event=>{event.preventDefault();if(event.target.id==='compose')sendMessage(state.draft,'write');});
@@ -401,7 +432,7 @@ document.addEventListener('change',event=>{
  if(t.name==='target'){chooseTarget(t.value);return;}
  if(t.dataset.check){const was=canAdvance(state.session);state.session.checks[t.dataset.check]=t.checked;persist();render();
   if(t.checked)bump($('#check-'+t.dataset.check)?.closest('.check'));if(!was&&canAdvance(state.session)){const b=$('#notes [data-action="advance"]');b?.scrollIntoView({block:'nearest'});glow(b);}return;}
- if(t.name==='mode'){state.mode=t.value;rememberMode();$('#modal .ai-fields')?.classList.toggle('muted',t.value!=='ai');render();return;}
+ if(t.name==='mode'){state.mode=t.value;state.error='';rememberMode();$('#modal .ai-fields')?.classList.toggle('muted',t.value!=='ai');render();return;}
  if(t.id==='provider'){state.provider=t.value;state.model=defaults[t.value];state.apiKey='';rememberMode();refreshAI();render();return;}
  if(t.name==='text-size'){state.textSize=TEXT_SIZES.includes(t.value)?t.value:'normal';try{localStorage.setItem('dasi.text-size',state.textSize);}catch{}render();return;}
  if(t.name==='stage-pref'){writeStagePreference(t.value);render();}
@@ -417,8 +448,10 @@ function refreshChecks(){
  $('.notes-toggle')?.setAttribute('aria-label',`노트 열기 — 확인할 것 ${left}개`);
 }
 // 키보드: 입력칸에서 Enter는 보내기, Shift+Enter는 줄바꿈. 입력칸 밖에서 1–4는 그 제안을 바로 보냅니다.
-const writing=t=>t?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog');
+const writing=t=>t?.closest?.('input:not([type=radio]),textarea,select,[contenteditable]:not([contenteditable="false"]),dialog');
 document.addEventListener('keydown',event=>{
+ // 단추에서 Enter를 누르고 있어도 한 번만 누른 것으로 봅니다(초점이 옮겨 간 새 단추가 이어서 눌리지 않게).
+ if(event.key==='Enter'&&event.repeat&&event.target.closest?.('button,[data-action]')){event.preventDefault();return;}
  // 노트 갈피: 좌우 화살표로 옮겨 다닙니다
  const tab=event.target.closest?.('[role="tab"]');
  if(tab&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();const tabs=[...tab.parentElement.children],to=tabs[(tabs.indexOf(tab)+(event.key==='ArrowRight'?1:tabs.length-1))%tabs.length];actions['note-tab'](to);return;}
@@ -431,7 +464,10 @@ document.addEventListener('keydown',event=>{
 });
 document.addEventListener('scroll',event=>{if(event.target.id==='transcript')markCut(event.target);},{capture:true,passive:true});
 $('#modal').addEventListener('close',()=>{
+ if($('#modal').open)return;   // 닫자마자 다른 팝업을 연 경우(제안 → 설정)에는 새 내용을 지우지 않습니다
+ if(keyChecking)abortController?.abort();   // 설정을 닫으면 연결 확인도 그만둡니다
  const d=$('#modal'),kind=dialogKind;d.innerHTML='';d.className='';dialogKind='';
+ if(kind==='settings'&&(!document.activeElement||document.activeElement===document.body))$('#open-settings')?.focus({preventScroll:true});
  // 합의 기록을 적는 동안 바뀐 확인 수·다음 단계 단추를 연습실에도 보여 줍니다. 초점은 노트를 연 단추로 돌려줍니다.
  if(kind==='notes'&&inRoom()){if(notesDirty&&!state.busy)render();notesDirty=false;if(document.activeElement===document.body)[...document.querySelectorAll('.room [data-action="notes"]')].find(b=>b.offsetParent&&(b.dataset.tab===state.notesTab||b.classList.contains('notes-toggle')))?.focus({preventScroll:true});}
 });
@@ -445,7 +481,7 @@ const refit=()=>{if(!composing&&inRoom()&&isCompact()!==shownCompact)render();};
 for(const q of [NARROW,LOW])q.addEventListener('change',refit);
 document.addEventListener('compositionstart',()=>{composing=true;});
 document.addEventListener('compositionend',()=>{composing=false;setTimeout(refit);});
-addEventListener('storage',event=>{if(event.key!==storageKey)return;const fresh=readRecords();if(!fresh)return;saved=fresh;if(['home','history'].includes(state.view))render();});
+addEventListener('storage',event=>{if(event.key!==storageKey)return;const fresh=readRecords();if(!fresh)return;saved=fresh;syncFromOther();if(['home','history'].includes(state.view))render();});
 addEventListener('pagehide',()=>{persist();sounds.stop();stopSpeech();state.apiKey='';abortController?.abort();});
 restoreMode();
 render();

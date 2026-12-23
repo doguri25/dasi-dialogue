@@ -46,7 +46,7 @@ export function applicationFor(c,variant) {
  };
 }
 // 기록에는 사람이 읽는 날짜·시각으로 적습니다(예: 2026년 11월 19일 오후 9:04).
-function readableTime(iso){const d=new Date(iso);if(Number.isNaN(d.getTime()))return String(iso||'');try{return d.toLocaleString('ko-KR',{year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});}catch{return d.toISOString();}}
+export function readableTime(iso){const d=new Date(iso);if(Number.isNaN(d.getTime()))return String(iso||'');try{return d.toLocaleString('ko-KR',{year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});}catch{return d.toISOString();}}
 export function applicationRecord(s) {
  const r=s.application;
  if(!r)return '이전 버전에서 시작한 연습입니다. 신청서 열람 기록이 없습니다.';

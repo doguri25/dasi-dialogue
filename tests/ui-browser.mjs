@@ -409,6 +409,57 @@ try{
  }
 
  // 8-3. 다듬기(v1.2): 첫 안내, 한글 조합 중 Enter, 생각하는 사람 이름, 되돌리기 알림의 남은 시간, 화면 전환이 누르기를 막지 않음, 다음 확인 항목 표시
+ // 창 두 개, 눌린 채 반복되는 Enter, 겹쳐 열리는 팝업, 초점, 뒤로 가기, 기다리는 동안의 안내
+ if(want('guards')){const t=await open(),{page}=t;
+  // 같은 연습을 두 창에서: 바꾼 것이 없는 창은 새 내용을 덮어쓰지 않고, 바꾼 것이 있으면 따로 저장함
+  await quick(page);await say(page,0);
+  const other=await t.context.newPage();await other.goto(base);await other.locator('.appbar').waitFor();await nav(other,'history');await other.locator('.history [data-action="open-record"]').first().click();await other.locator('.room').waitFor();
+  await say(other,0);await say(other,0);
+  const lines=async()=>(await stored(page)).map(x=>x.messages.filter(m=>m.kind==='teacher').length);
+  assert.deepEqual(await lines(),[3]);await page.waitForFunction(()=>document.querySelectorAll('#transcript .msg.teacher').length===3);
+  await nav(page,'home');assert.deepEqual(await lines(),[3],'an unchanged window does not bring old lines back');
+  await other.close();
+  // 보고 있던 사람은 바꾼 말이 없어도 기억함
+  await nav(page,'history');await page.locator('.history [data-action="open-record"]').first().click();await page.locator('.room').waitFor();await page.locator('label[for="target-a"]').click();await page.waitForFunction(()=>document.querySelector('#target-a')?.checked);
+  await page.locator('label[for="target-v"]').click();await page.waitForFunction(()=>document.querySelector('#target-v')?.checked);await page.locator('label[for="target-a"]').click();await page.waitForFunction(()=>document.querySelector('#target-a')?.checked);
+  await nav(page,'home');assert.equal((await stored(page))[0].target,'a');
+  // Enter를 누르고 있어도 한 번만
+  await page.locator('.case .case-main').nth(3).focus();
+  await page.keyboard.down('Enter');for(let i=0;i<5;i++)await page.keyboard.down('Enter');await page.keyboard.up('Enter');await page.locator('#modal.case-dialog[open]').waitFor();await page.waitForTimeout(200);
+  assert.equal(await page.locator('.room').count(),0,'holding Enter only opens the popup');
+  await page.locator('#modal [data-action="start"]').first().click();await page.locator('.room').waitFor();
+  await page.locator('.sug .sug-say').first().focus();await page.keyboard.down('Enter');for(let i=0;i<5;i++){await page.keyboard.down('Enter');await page.waitForTimeout(120);}await page.keyboard.up('Enter');await settled(page);
+  assert.equal(await teacherCount(page),1,'holding Enter sends one line');
+  // 사람을 바꾼 직후에도 숫자 키가 들음
+  await page.locator('label[for="target-a"]').click();await page.waitForFunction(()=>document.querySelector('#target-a')?.checked);assert.equal(await page.evaluate(()=>document.activeElement?.id),'target-a');
+  await page.keyboard.press('1');await page.waitForFunction(()=>document.querySelectorAll('#transcript .msg.teacher').length===1);await settled(page);
+  // 초점: 목소리·필터·설정
+  await page.locator('[data-action="tts-toggle"]').focus();await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>document.activeElement?.dataset?.action),'tts-toggle');await page.keyboard.press('Enter');
+  await act(page,'settings').focus();await page.keyboard.press('Enter');await page.locator('#modal[open]').waitFor();await page.locator('#modal input[name="text-size"][value="normal"]').check();await page.locator('#modal input[name="text-size"][value="large"]').check();await page.keyboard.press('Escape');await noDialog(page);
+  await page.waitForFunction(()=>document.activeElement?.dataset?.action==='settings',null,{timeout:2000});   // 초점은 설정 단추로 돌아옴
+  // 뒤로 가기: 팝업을 닫고, 연습실에서는 첫 화면으로
+  await openNotes(page,'coach');await page.goBack();await page.waitForFunction(()=>!document.querySelector('dialog[open]'));assert.ok(await page.locator('.room').isVisible(),'back closes the popup');
+  await page.goBack();await page.waitForFunction(()=>document.documentElement.dataset.view==='home');assert.equal(new URL(page.url()).origin,new URL(base).origin,'back from the room returns to the first screen');
+  await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>!!history.state?.dasi),false,'one more back leaves the app');
+  // 본문으로 이동: 초점만 옮기고 연습실에 그대로 있음
+  await quick(page);await page.locator('.skip').focus();await page.keyboard.press('Enter');await page.waitForTimeout(500);assert.ok(await page.locator('.room').isVisible(),'the skip link stays in the room');assert.equal(await page.evaluate(()=>document.activeElement?.id),'main');await page.goBack();await page.waitForFunction(()=>document.documentElement.dataset.view==='home');
+  await page.locator('.topics .chip').nth(2).focus();await page.keyboard.press('Enter');assert.match(await page.evaluate(()=>document.activeElement?.className||''),/chip/,'a filter keeps the focus');await page.keyboard.press('Enter');
+  await page.locator('[data-action="filter"][data-key="category"][data-value="전체"]').click();
+  // 키 없이 AI로 말하면 설정 안에 까닭이 보임(휴대전화의 모두 보기에서도 빈 팝업이 남지 않음)
+  await page.route('**/api/status',route=>route.fulfill({json:{builtin:false,provider:'upstage'}}));
+  await act(page,'settings').click();await page.locator('#modal input[name="mode"][value="ai"]').check();await page.keyboard.press('Escape');await noDialog(page);await resize(page,390,844);await quick(page);
+  await act(page,'suggestions').click();await page.locator('#modal[open] .pick').first().click();
+  await page.locator('#modal[open] .callout[role="alert"]').waitFor();await page.waitForTimeout(300);assert.match(await page.locator('#modal .callout[role="alert"]').innerText(),/API 키가 필요/);assert.ok(await page.locator('#modal [data-action="close"]').isVisible(),'the popup can be closed');
+  // 기다리는 동안 누른 단추는 까닭을 알림
+  await page.locator('#api-key').fill('dummy-key-for-browser-test');await page.keyboard.press('Escape');await noDialog(page);
+  await page.route('**/api/reply',async route=>{await new Promise(r=>setTimeout(r,1200));await route.fulfill({status:502,json:{error:'테스트: 잠시 혼잡합니다.'}});});
+  await page.locator('#draft').fill('천천히 말해도 돼.');await page.locator('#send').click();await page.locator('.thinking').waitFor();await act(page,'finish').click();
+  await page.locator('#toast.show',{hasText:'답을 기다리고 있어요'}).waitFor({timeout:1000});await page.locator('#reply-error').waitFor();
+  // 가로로 든 휴대전화에서는 찾기 줄이 사례를 가리지 않음
+  await resize(page,1280,800);await act(page,'settings').click();await page.locator('#modal input[name="mode"][value="demo"]').check();await page.keyboard.press('Escape');assert.equal(await page.locator('#reply-error').count(),0,'switching to the scenario clears the AI error');
+  await nav(page,'home');await resize(page,844,390);assert.equal(await page.locator('.case-tools').evaluate(el=>getComputedStyle(el).position),'static');
+  await done('guards',t);
+ }
  if(want('polish')){const t=await open(),{page}=t;
   await quick(page);
   assert.ok(await page.locator('#transcript .first-tip').isVisible(),'a short first-time tip inside the conversation');

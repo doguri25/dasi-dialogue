@@ -67,7 +67,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  function applyFov(){if(phase==='lobby'){const shift=(camera.aspect||1.6)>1.8?-.62:0;if(Math.abs(wantPos.x-shift)>.01){wantPos.x=shift;wantLook.x=shift;}}const v=camera.view?.enabled?camera.view:null,freeH=v?v.fullHeight-insetT-insetB:1,aspect=v?(v.fullWidth-insetL-insetR)/freeH:camera.aspect||1.6,f=2*Math.atan(Math.tan(hFov*Math.PI/360)/aspect)*180/Math.PI,lo=!v&&aspect<1.25?Math.max(minV,tallV):minV,want=Math.max(lo,Math.min(64,f));
   camera.fov=v?2*Math.atan(Math.tan(want*Math.PI/360)*v.fullHeight/freeH)*180/Math.PI:want;camera.updateProjectionMatrix();}
 
- let raf=0,lastDraw=0,started=false,time=0,samples=[],evalT=0,slowT=0,sized='',slowSent=false;
+ let cut=false,raf=0,lastDraw=0,started=false,time=0,samples=[],evalT=0,slowT=0,sized='',slowSent=false;
  // 무대가 문서에 붙어 있지 않거나 크기가 없으면 그리지 않습니다(크기 0 버퍼는 그래픽 오류를 쏟아냅니다).
  const hasSize=()=>container.isConnected&&container.clientWidth>1&&container.clientHeight>1;
  const inset=(name,w)=>{const v=getComputedStyle(container).getPropertyValue(name).trim(),n=parseFloat(v)||0;return Math.max(0,Math.min(w*.6,v.endsWith('%')?n*w/100:n));};
@@ -79,7 +79,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
   renderer.setSize(w,h,false);post.setSize(w,h);
   if(insetL||insetR||insetT||insetB)camera.setViewOffset(w,h,(insetR-insetL)/2,(insetB-insetT)/2,w,h);else{camera.clearViewOffset();camera.aspect=w/h;}
   applyFov();sized=w+'x'+h;
-  if(started&&!lost&&!disposed)post.render(0,time);   /* 크기를 바꾸면 캔버스가 비므로 바로 한 장 그려 깜박이지 않게 합니다 */
+  if(started&&!lost&&!disposed&&!cut)post.render(0,time);   /* 크기를 바꾸면 캔버스가 비므로 바로 한 장 그려 깜박이지 않게 합니다 */
  }
  const ro=new ResizeObserver(()=>resize());ro.observe(container);
  // 화면 밖으로 스크롤되면 그리기를 멈춥니다.
@@ -99,6 +99,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
    if(!c){const look=LOOKS[s.lookKey]||LOOKS['elementary-a'];c={char:createCharacter(T,look,{seed:seed++,still:reducedMotion}),look,lookKey:s.lookKey,state:'idle',mood:s.mood||'calm',intensity:s.intensity??.55};c.char.setFine?.(QUALITY_LEVELS[level].fine);scene.add(c.char.group);cast.set(s.role,c);}
    const a=anchors[s.role];c.char.group.position.copy(a.position);c.baseY=a.position.y;c.char.group.rotation.y=a.facing;
    c.mood=s.mood||c.mood;c.intensity=s.intensity??c.intensity;c.state='idle';c.char.setPose(poseFor(c.mood,{state:'idle',intensity:c.intensity}),'idle');
+   if(!c.posed){c.posed=true;c.char.lookAt(teacherHead);c.char.update(1,time);}   // 첫 그림부터 자세와 입 모양을 갖춥니다
   }
   if(focus&&!cast.has(focus))focus=null;
   shot();if(reducedMotion||!started){camPos.copy(wantPos);camLook.copy(wantLook);hFov=wantFov;}
@@ -108,12 +109,12 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  // 셰이더 미리 컴파일: 장면은 화면이 아니라 후처리의 렌더 타깃에 그려지므로 그 타깃에 맞춘 셰이더를 준비합니다.
  // 화면용으로 준비하면 쓰이지 않고, 첫 프레임에 장면 셰이더를 모두 다시 컴파일해 무대가 늦게 뜹니다.
  // 첫 프레임 전에는 병렬 컴파일(compileAsync)을 기다려 그리는 동안 화면이 멈추지 않게 합니다(최대 3초). 후처리 셰이더도 함께 준비합니다.
- let warming=null;
+ let warming=null,compiled=null;
  function prepare(){
   const prev=renderer.getRenderTarget();
   try{
    renderer.setRenderTarget(post.target||null);
-   if(!started&&renderer.compileAsync){const jobs=[renderer.compileAsync(scene,camera)];if(post.passes)jobs.push(renderer.compileAsync(post.passes,camera));const w=Promise.race([Promise.all(jobs).then(link),new Promise(r=>setTimeout(r,3000))]).catch(()=>{});warming=w;w.then(()=>{if(warming===w)warming=null;});}
+   if(!started&&renderer.compileAsync){const jobs=[renderer.compileAsync(scene,camera)];if(post.passes)jobs.push(renderer.compileAsync(post.passes,camera));const all=Promise.all(jobs).then(link).catch(()=>{}),w=Promise.race([all,new Promise(r=>setTimeout(r,3000))]);compiled=all;warming=w;w.then(()=>{if(warming===w)warming=null;});}
    else renderer.compile(scene,camera);
   }catch{}finally{renderer.setRenderTarget(prev);}
  }
@@ -133,6 +134,8 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
  function stopWarm(){warmTurn++;for(const o of hidden)o.visible=true;hidden=[];}
  async function warm(){
   while(warming)await warming;
+  // 숨은 첫 장면은 급하지 않으므로 셰이더가 정말 다 될 때까지(최대 60초) 기다립니다. 덜 된 셰이더로 그리면 첫 화면이 멈춥니다.
+  for(let c;c!==compiled;)await Promise.race([c=compiled,new Promise(r=>setTimeout(r,60000))]);
   const idle=()=>paused&&!started&&!lost&&!disposed;
   if(!idle()||debug.warmed)return;
   stopWarm();const turn=warmTurn,mine=()=>idle()&&turn===warmTurn;
@@ -212,6 +215,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
    if(next!==level){level=next;debug.level=level;applyQuality();}
    if(isTooSlow(median,level)){slowT+=span;if(slowT>=3&&!slowSent){slowSent=true;onSlow?.();}}else slowT=0;
   }
+  if(cut){cut=false;camPos.copy(wantPos);camLook.copy(wantLook);hFov=wantFov;}   // 돌아온 첫 장면은 새 자리의 카메라로
   const kc=reducedMotion?1:1-Math.exp(-dt*2.4);
   camPos.lerp(wantPos,kc);camLook.lerp(wantLook,kc);hFov+=(wantFov-hFov)*kc;
   camera.position.copy(camPos);
@@ -252,7 +256,7 @@ export async function createRenderer3D(container,{reducedMotion=false,preserveDr
   get frames(){return started;},
   get held(){return hidden.length;},   // 검사용: 미리 그리느라 잠깐 가려 둔 물건 수(보일 때는 늘 0)
   pause(){paused=true;debug.paused=true;if(raf){cancelAnimationFrame(raf);raf=0;}},
-  resume(){stopWarm();paused=false;debug.paused=false;lastDraw=0;resize();if(!raf&&!lost&&!disposed)raf=requestAnimationFrame(frame);},
+  resume(){stopWarm();if(paused){visible=true;cut=true;}paused=false;debug.paused=false;lastDraw=0;resize();if(!raf&&!lost&&!disposed)raf=requestAnimationFrame(frame);},
   onLost(fn){lostFns.push(fn);},
   // 끊긴 문맥이 돌아오면 한 번 알립니다. 이 무대를 정리(dispose)한 뒤에도 기다리며, 돌려받은 옛 문맥은 쓰지 않으니 바로 놓아 줍니다.
   watchRestore(fn){

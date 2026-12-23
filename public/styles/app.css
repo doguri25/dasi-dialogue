@@ -761,6 +761,7 @@ blockquote{margin:0;font-size:var(--t-l);line-height:1.55;color:var(--ink);font-
  .compose .icon-btn,.send{min-height:44px}
  .hero{min-height:0}
 }
+@media (max-height:640px){.case-tools{position:static}}
 /* 손가락으로 누른 뒤 마우스 올림 모양이 남지 않게 합니다. */
 @media (hover:none){.nav:hover{background:none;color:var(--ink-2)}.nav.on:hover{background:var(--accent-soft);color:var(--accent-strong)}.case-main:hover{border-color:transparent}.chip:hover{border-color:var(--line)}.chip.on:hover{border-color:var(--pine);color:#fff}.sug-say:hover:not(:disabled){border-color:transparent}.pick:hover{border-color:var(--line);background:var(--surface)}}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}

@@ -9,7 +9,7 @@ export function filterCases({query='',grade='전체',category='전체',difficult
  const q=query.trim();
  return scenarios.filter(c=>(grade==='전체'||c.grade===grade)&&(category==='전체'||c.category===category)&&(difficulty==='전체'||c.difficulty===difficulty)&&(!q||`${c.title} ${c.summary} ${c.category} ${c.grade}`.includes(q)));
 }
-const chip=(state,key,value,label=value,cls='',art='')=>`<button type="button" class="chip ${cls} ${state[key]===value?'on':''}" data-action="filter" data-key="${key}" data-value="${e(value)}" aria-pressed="${state[key]===value}">${art}${e(label)}</button>`;
+const chip=(state,key,value,label=value,cls='',art='')=>`<button type="button" id="f-${key}-${e(value)}" class="chip ${cls} ${state[key]===value?'on':''}" data-action="filter" data-key="${key}" data-value="${e(value)}" aria-pressed="${state[key]===value}">${art}${e(label)}</button>`;
 const levelTag=c=>`<b class="level level-${LEVELS.indexOf(c.difficulty)+1}">${c.difficulty}</b>`;
 function caseCard(c){
  return `<article class="case cat-${CATEGORIES.indexOf(c.category)}" data-id="${c.id}">

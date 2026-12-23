@@ -4,7 +4,7 @@ import {createFlatRenderer} from './flat.js';
 import {resolveStageMode} from './support.js';
 
 const PREF='dasi.stage',SLOW='dasi.stage.slow';
-let director=null,webgl2=null,noticeFn=null;
+let director=null,webgl2=null,noticeFn=null,modeFn=null;
 
 export function readStagePreference() {
  try{const v=localStorage.getItem(PREF);return ['auto','on','off'].includes(v)?v:'auto';}catch{return 'auto';}
@@ -25,6 +25,7 @@ export function writeStagePreference(value) {
  return v;
 }
 export function onStageNotice(fn){noticeFn=fn;}
+export function onStageMode(fn){modeFn=fn;}
 // 연습실 3D에 필요한 파일(render3d.js가 불러오는 모든 파일, tests/stage.test.mjs가 목록을 확인).
 export const STAGE_3D_FILES=['./render3d.js','../vendor/three-stage.js','./room.js','./textures.js','./character.js','./post.js','./looks.js','../artwork.js','./acting.js','./support.js'];
 let preloaded=false;
@@ -60,7 +61,8 @@ export function getStage({forceMode,slowFallback=readStagePreference()==='auto'}
   load3D:()=>import('./render3d.js').then(m=>m.createRenderer3D),
   createFlat:createFlatRenderer,
   slowFallback,
-  onNotice:text=>noticeFn?.(text)
+  onNotice:text=>noticeFn?.(text),
+  onMode:kind=>modeFn?.(kind)
  });
  return director;
 }

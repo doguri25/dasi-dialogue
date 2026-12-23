@@ -1,4 +1,5 @@
-import {roleName} from './scenarios.js';
+import {roleName,callName} from './scenarios.js';
+const ECHO=/”라고 (말해 주었구나|말씀하셨군요)\./;
 // Shared by the API validator and the browser. Old saved sessions remain usable.
 export function normalizeChoices(value) {
  if(!Array.isArray(value))return [];
@@ -18,10 +19,11 @@ export function followupOptions(session,scenario) {
  // 체험(시나리오) 답에 딸린 제안은 대본이 이어 주는 질문이므로 'AI 제안'이 아니라 '방금 말에 이어서'로 보입니다.
  let source=rows.length&&reply.source!=='scenario'?'ai':'context';
  if(!rows.length){
-  // 되짚기는 네 개 중 첫째 하나만, 인용은 첫 문장을 짧게(30자). 나머지는 바로 묻는 질문입니다(모두 "~라고 말해 주었구나"로 시작하면 되짚기만 하는 말투가 됩니다).
-  const raw=reply.text.trim(),first=(raw.match(/^[^.?!。？！]*[.?!。？！]?/)?.[0]||raw).trim(),excerpt=first.length>30?first.slice(0,30).trimEnd()+'…':first;
-  const addressee=target==='all'?`${roleName(scenario,reply.speaker)}, `:'';
-  const heard=guardian?`“${excerpt}”라고 말씀하셨군요. `:`${addressee}“${excerpt}”라고 말해 주었구나. `;
+  // 되짚기는 네 개 중 첫째 하나에만, 그것도 가끔: 첫 문장이 짧고 온전하고 최근 세 번 안에 되짚지 않았을 때만. 말을 '…'로 자르지 않습니다(자르면 되레 어색합니다).
+  const first=(reply.text.trim().match(/^[^.?!。？！]*[.?!。？！]?/)?.[0]||'').trim(),recent=messages.filter(m=>m.kind==='teacher'&&m.phase===phase&&m.target===target).slice(-3).map(m=>String(m.text));
+  const short=first.length>=4&&first.length<=24&&!/["“”]/.test(first)&&!recent.some(t=>ECHO.test(t));
+  const addressee=target==='all'&&reply.speaker!=='g'?`${callName(roleName(scenario,reply.speaker))}, `:'';
+  const heard=short?(guardian?`“${first}”라고 말씀하셨군요. `:`${addressee}“${first}”라고 말해 주었구나. `):recent.some(t=>/고마워\.|감사합니다\./.test(t))?addressee:guardian?'말씀해 주셔서 감사합니다. ':`${addressee}말해 줘서 고마워. `;
   const afterIntro=phase==='pre'&&turn.preStep==='intro';
   const paused=reply.risk==='stop'||session.variant==='unsafe';
   const rowsForContext=paused?[
@@ -32,7 +34,7 @@ export function followupOptions(session,scenario) {
   ]:afterIntro?[
    ['이야기 시작',heard+(guardian?'무슨 일이 있었는지 학생에게 들으신 대로 이야기해 주시겠어요?':'무슨 일이 있었는지 네가 기억하는 대로 이야기해 줄래?')],
    ['안내 이해 확인',guardian?'모임 방식에서 더 확인하고 싶은 점이 있나요?':scenario?.grade==='초등'?'모임에 대해 더 궁금한 게 있니?':'모임 방식에서 더 궁금하거나 확인하고 싶은 점이 있니?'],
-   ['준비 살피기',guardian?'학생이 겪은 이야기를 지금 이어가도 괜찮으실까요?':'이제 네가 겪은 일을 이야기해도 괜찮겠니? 준비가 안 됐다면 기다릴게.'],
+   ['준비 살피기',guardian?'학생이 겪은 이야기를 지금 말씀해 주셔도 괜찮으실까요?':'이제 네가 겪은 일을 이야기해도 괜찮겠니? 준비가 안 됐다면 기다릴게.'],
    ['선택권 확인',guardian?'학생이 이야기할 범위는 스스로 선택할 수 있습니다. 먼저 듣고 싶은 질문이 있으신가요?':'네가 말하고 싶은 만큼만 이야기해도 돼. 먼저 선생님에게 묻고 싶은 것이 있니?']
   ]:[
    ['말뜻 더 듣기',heard+(guardian?'그 말씀에서 가장 전하고 싶은 부분을 조금 더 들려주시겠어요?':'그 말에서 가장 전하고 싶은 부분을 조금 더 들려줄래?')],
